@@ -396,6 +396,7 @@ tr:hover td { background:#f7fafc; }
     <div class="nav-item" data-page="lp"><span class="nav-icon">👥</span> LP管理</div>
     <div class="nav-item" data-page="field"><span class="nav-icon">🏡</span> 案场作业</div>
     <div class="nav-item" data-page="team"><span class="nav-icon">🤝</span> 团队协作</div>
+    <div class="nav-item" data-page="analytics"><span class="nav-icon">📈</span> 经营分析</div>
     <div class="nav-item" data-page="collab"><span class="nav-icon">🖥️</span> 协同办公</div>
     <div class="nav-item" data-page="design"><span class="nav-icon">📐</span> 设计与工程</div>
     <div class="nav-item" data-page="ai"><span class="nav-icon">🤖</span> AI引擎</div>
@@ -520,7 +521,7 @@ const evaluations = [
 
 const pageTitles = {
   dashboard:'仪表盘', demand:'需求洞察', projects:'项目管理',
-  evaluation:'客户评价', lp:'LP管理', field:'案场作业', team:'团队协作', collab:'协同办公', design:'设计与工程',
+  evaluation:'客户评价', lp:'LP管理', field:'案场作业', team:'团队协作', analytics:'经营分析', collab:'协同办公', design:'设计与工程',
   ai:'AI引擎', members:'会员数据', settings:'设置'
 };
 
@@ -563,6 +564,7 @@ function renderPage(page) {
     case 'lp': c.innerHTML = renderLP(); break;
     case 'field': c.innerHTML = renderField(); break;
     case 'team': c.innerHTML = renderTeam(); break;
+    case 'analytics': c.innerHTML = renderAnalytics(); break;
     case 'collab': c.innerHTML = renderCollab(); break;
     case 'design': c.innerHTML = renderDesign(); break;
     case 'ai': c.innerHTML = renderAI(); break;
@@ -2490,6 +2492,26 @@ function renderTeam() {
   return '<div id="teamRoot"><div class="card">正在读取团队…</div></div>';
 }
 
+function renderAnalytics() {
+  return '<div id="analyticsRoot"><div class="card">正在按你的角色从数据库汇总…</div></div>';
+}
+
+async function fillAnalytics() {
+  const root = document.getElementById('analyticsRoot');
+  if (!root) return;
+  if (!window.Pilot || !Pilot.online) {
+    root.innerHTML = '<div class="card">经营分析读取试点数据库。请先在本机运行 npm run dev，静态页不会用写死的数字冒充这笔账。</div>';
+    return;
+  }
+  if (!Pilot.user) { root.innerHTML = gpNeededHtml(); return; }
+  try {
+    const data = await Pilot.request('api/analytics');
+    root.innerHTML = '<div class="card"><div class="card-title">经营分析 · ' + escAdmin(Pilot.user.orgName) + ' · ' + escAdmin(data.report.role) + '</div><pre style="white-space:pre-wrap;font-size:13px;line-height:1.6;margin:0;">' + escAdmin(JSON.stringify(data.report, null, 2)) + '</pre></div>';
+  } catch (err) {
+    root.innerHTML = '<div class="card">' + escAdmin(err.message) + '</div>';
+  }
+}
+
 async function fillTeam() {
   const root = document.getElementById('teamRoot');
   if (!root) return;
@@ -2514,7 +2536,7 @@ async function fillTeam() {
       ${admin ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
         <input id="inviteName" placeholder="姓名" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
         <input id="invitePhone" placeholder="手机号" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
-        <select id="inviteRole" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;"><option value="sales">销售</option><option value="reception">案场接待</option><option value="admin">管理员</option></select>
+        <select id="inviteRole" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;"><option value="sales">销售</option><option value="reception">案场接待</option><option value="construction">施工</option><option value="supplier">材料供应</option><option value="lp">LP</option><option value="admin">管理员</option></select>
         <input id="invitePassword" type="password" placeholder="初始密码" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
         <button class="btn btn-primary btn-sm" onclick="inviteMember()">邀请成员</button>
       </div>` : ''}
@@ -2654,37 +2676,48 @@ async function hydrateAdminLive(page) {
   if (page === 'lp') await fillLiveIntents(gp);
   if (page === 'field') await fillFieldOnline(gp);
   if (page === 'team') await fillTeam();
+  if (page === 'analytics') await fillAnalytics();
   } catch (err) {
     if (typeof showToast === 'function') showToast(err.message || '读取试点服务失败', 'error');
   }
 }
 
-async function fillLiveDemands(gp) {
+function customerDeskBlocked() {
+  return !Pilot.user || Pilot.user.role === 'client' || Pilot.user.role === 'lp';
+}
+
+async function fillLiveDemands() {
   const box = document.getElementById('clientInbox');
   if (!box) return;
-  if (!gp) { box.innerHTML = gpNeededHtml(); return; }
-  const data = await Pilot.request('api/demands');
+  if (customerDeskBlocked()) { box.innerHTML = '<p style="font-size:13px;color:#718096;">客户和 LP 不能在后台查看他人档案。</p>'; return; }
+  let data;
+  try { data = await Pilot.request('api/demands'); }
+  catch (err) { box.innerHTML = '<p>' + escAdmin(err.message) + '</p>'; return; }
   const rows = data.demands || [];
   box.innerHTML = `<div class="card-title">客户需求 · ${escAdmin(Pilot.user.orgName)}</div>`
     + (rows.length ? rows.map((row) => `<div style="padding:10px 0;border-bottom:1px solid #f0f0f5;"><b>${escAdmin(row.name)}</b><div style="font-size:13px;margin-top:4px;">${escAdmin(row.text)}</div><div style="margin-top:4px;">${(row.tags || []).map((tag) => `<span class="tag tag-blue">${escAdmin(tag)}</span>`).join(' ')}</div></div>`).join('') : '<div style="font-size:13px;color:#718096;">本案场还没有客户需求。</div>');
 }
 
-async function fillLiveReviews(gp) {
+async function fillLiveReviews() {
   const box = document.getElementById('clientReviewLive');
   if (!box) return;
-  if (!gp) { box.innerHTML = gpNeededHtml(); return; }
-  const data = await Pilot.request('api/reviews');
+  if (customerDeskBlocked()) { box.innerHTML = '<p style="font-size:13px;color:#718096;">客户和 LP 不能在后台查看他人评价。</p>'; return; }
+  let data;
+  try { data = await Pilot.request('api/reviews'); }
+  catch (err) { box.innerHTML = '<p>' + escAdmin(err.message) + '</p>'; return; }
   const rows = data.reviews || [];
   box.innerHTML = `<div class="card"><div class="card-title">客户评价 · ${escAdmin(Pilot.user.orgName)}</div>`
     + (rows.length ? rows.map((row) => `<div class="eval-item"><div class="eval-header"><span class="eval-user">${escAdmin(row.user)} · ${escAdmin(row.project)} · ${escAdmin(row.stage)}</span><span class="eval-score">⭐ ${escAdmin(row.score)}</span></div><div class="eval-text">${escAdmin(row.text)}</div></div>`).join('') : '<div style="font-size:13px;color:#718096;">还没有来自试点服务的评价。</div>')
     + '</div>';
 }
 
-async function fillLiveIntents(gp) {
+async function fillLiveIntents() {
   const box = document.getElementById('clientIntentLive');
   if (!box) return;
-  if (!gp) { box.innerHTML = gpNeededHtml(); return; }
-  const data = await Pilot.request('api/intents');
+  if (customerDeskBlocked()) { box.innerHTML = '<p style="font-size:13px;color:#718096;">客户和 LP 不能在后台查看他人认购。</p>'; return; }
+  let data;
+  try { data = await Pilot.request('api/intents'); }
+  catch (err) { box.innerHTML = '<p>' + escAdmin(err.message) + '</p>'; return; }
   const rows = data.intents || [];
   box.innerHTML = `<div class="card-title">认购意向 · ${escAdmin(Pilot.user.orgName)}</div>`
     + (rows.length ? rows.map((row) => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0f0f5;font-size:13px;"><span><b>${escAdmin(row.name)}</b> · ${escAdmin(row.project)}</span><span>${escAdmin(row.amount)} 万</span></div>`).join('') : '<div style="font-size:13px;color:#718096;">本案场还没有认购意向。</div>');

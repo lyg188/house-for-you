@@ -8,8 +8,13 @@ export const DEMO_PASSWORDS = {
   '13800000000': 'Zhou-gp-hz',
   '13800000001': 'Sales-hz-01',
   '13800000002': 'Desk-hz-02',
+  '13800000004': 'Lp-hz-04',
+  '13800000005': 'Build-hz-05',
+  '13800000006': 'Supply-hz-06',
   '13600006666': 'Lin-136-nb',
-  '13600000000': 'Chen-gp-nb'
+  '13600000000': 'Chen-gp-nb',
+  '13600000005': 'Build-nb-05',
+  '13600000006': 'Supply-nb-06'
 };
 
 export function hashPassword(password) {

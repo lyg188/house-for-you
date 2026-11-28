@@ -108,7 +108,15 @@ async function walk(port, notes) {
   if (cross.status !== 404) throw new Error('宁波管理员改到了杭州线索');
   const deskPrivate = await api(base, '/api/intents', { token: desk.token });
   if (deskPrivate.status !== 403) throw new Error('接待看到了认购意向');
-  notes.push('邀请、分配、状态、备注和角色范围都符合预期');
+  const lp = await login(base, '13800000004', 'Lp-hz-04');
+  const build = await login(base, '13800000005', 'Build-hz-05');
+  const leaked = await api(base, '/api/construction-logs', { token: lp.token });
+  if (leaked.status !== 403) throw new Error('LP 看到了施工记录');
+  const prices = await api(base, '/api/material-orders', { token: build.token });
+  if (prices.data.orders.some((item) => item.amountWan !== undefined)) throw new Error('施工人员看到了材料金额');
+  const report = await api(base, '/api/analytics', { token: admin.token });
+  if (!(report.data.report.constructionLogs >= 1)) throw new Error('经营分析没有读到数据库');
+  notes.push('邀请、分配、状态、备注、角色范围和内部资料隔离都符合预期');
 }
 
 async function login(base, phone, password) {
