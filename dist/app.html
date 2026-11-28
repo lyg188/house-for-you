@@ -4,9 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="房找人">
 <meta name="theme-color" content="#1a365d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <title>房找人 - 你参与创造的理想家</title>
 <meta name="description" content="房找人 — 客户即投资人。表达你的住房需求，参与共创设计，成为项目LP合伙人。CSI驱动品质，数据智能匹配理想家。">
 <meta property="og:title" content="房找人 - 你参与创造的理想家">
@@ -696,10 +699,37 @@ body {
   font-family: inherit;
 }
 .form-input:focus { border-color: var(--brand-blue); }
+#pwaBanner {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  background: #1a365d;
+  color: #fff;
+  font-size: 13px;
+}
+#pwaBanner[hidden] { display: none; }
+#pwaBanner button {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#pwaInstall { background: #ed8936; color: #fff; }
+#pwaDismiss { background: transparent; color: #fff; }
 </style>
 </head>
 <body>
 <div id="app">
+  <div id="pwaBanner" hidden>
+    <span id="pwaText" style="flex:1;">把房找人装到主屏幕，下次从桌面打开。</span>
+    <button id="pwaInstall" type="button">安装</button>
+    <button id="pwaDismiss" type="button">以后</button>
+  </div>
   <div id="tab-bar"></div>
   <div id="page-discover" class="page active"></div>
   <div id="page-projects" class="page"></div>
@@ -718,7 +748,9 @@ body {
 <div id="sub-service" class="sub-page"></div>
 <div id="sub-design" class="sub-page"></div>
 <div id="sub-review" class="sub-page"></div>
+<div id="sub-viewings" class="sub-page"></div>
 
+<script src="shared/pilot.js"></script>
 <script>
 /* ===== 数据 ===== */
 const stages = [
@@ -892,6 +924,7 @@ function renderDiscover() {
 
   // 品牌区
   html += '<div class="brand-hero"><h1>🏠 房找人</h1><p>你参与创造的理想家 · 客户即投资人</p><a href="index.html" style="color:rgba(255,255,255,.85);font-size:12px;">返回门户</a></div>';
+  html += '<div id="pilotStatus" style="font-size:12px;color:#718096;margin:-4px 0 10px;text-align:center;"></div>';
 
   // 未登录引导条
   if (!isLoggedIn) {
@@ -980,6 +1013,7 @@ function renderDiscover() {
   html += '</div>';
   page.innerHTML = html;
   startCarousel();
+  paintPilotChip();
 }
 
 // 视频轮播
@@ -1165,6 +1199,8 @@ function openProjectDetail(id) {
     });
     html += '</div></div>';
 
+    html += '<div class="card" id="listingBox"><div class="section-title"><span class="icon">🏠</span>在售房源</div><div style="font-size:13px;color:#718096;">正在读取房源…</div></div>';
+
     // 投资CTA
     html += '<div class="card" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);margin-top:12px;text-align:center">';
     html += '<div style="font-size:16px;font-weight:700;margin-bottom:6px">💰 成为项目投资合伙人</div>';
@@ -1183,6 +1219,7 @@ function openProjectDetail(id) {
       const bar = document.getElementById('detail-stage-bar');
       if (bar) renderStageBar(p.stage - 1, bar, true);
     }, 50);
+    hydrateListings(p.id);
   }
 }
 
@@ -1281,11 +1318,123 @@ function applyPreview() {
     cap.textContent = '翡翠湾花园 · ' + (bits.join(' / ') || '当前方案');
   }
 }
-function saveCurrentDesign() {
+function toClientUser(user) {
+  return {
+    name: user.name,
+    id: user.id,
+    tier: user.tier,
+    avatar: user.avatar || (user.name || '客')[0],
+    phone: user.phoneMasked || user.phone || '',
+    invest: user.tier === 'lp_partner' ? 2500000 : 0,
+    projects: user.tier === 'lp_partner' ? ['翡翠湾花园', '云栖山居'] : [],
+    joinDate: (user.createdAt || new Date().toISOString()).slice(0, 7),
+    points: user.points || 0,
+    role: user.role,
+    orgName: user.orgName || ''
+  };
+}
+function applySession(user) {
+  currentUser = user;
+  isLoggedIn = true;
+  localStorage.setItem('hf_current_user', JSON.stringify(user));
+  localStorage.setItem('hf_is_logged_in', 'true');
+}
+function refreshAfterLogin() {
+  if (currentTab === 'me') renderMe();
+  if (currentTab === 'discover') renderDiscover();
+}
+function paintPilotChip() {
+  const el = document.getElementById('pilotStatus');
+  if (!el || !window.Pilot) return;
+  if (!Pilot.online) {
+    el.textContent = '当前是静态演示，数据只在这台浏览器里';
+    return;
+  }
+  el.textContent = Pilot.user
+    ? ('已连接试点服务 · ' + (Pilot.user.orgName || ''))
+    : '已连接试点服务，登录后按账号隔离';
+}
+const offlineListings = [
+  { id: 'l1', projectId: 'p1', title: '翡翠湾 3 幢 1502', layout: '四房两厅两卫', area: 128, priceWan: 410, status: '在售' },
+  { id: 'l2', projectId: 'p1', title: '翡翠湾 5 幢 802', layout: '三房两厅两卫', area: 98, priceWan: 320, status: '在售' },
+  { id: 'l3', projectId: 'p2', title: '云栖山居 2 幢 101', layout: '叠墅', area: 180, priceWan: 810, status: '在售' },
+  { id: 'l4', projectId: 'p3', title: '星耀城 1 幢 1201', layout: '两房两厅', area: 89, priceWan: 260, status: '在售' }
+];
+function escHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+async function hydrateListings(projectId) {
+  const box = document.getElementById('listingBox');
+  if (!box) return;
+  let listings = offlineListings.filter((item) => item.projectId === projectId);
+  let note = '静态演示：预约保存在这台浏览器';
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) {
+      box.innerHTML = '<div class="section-title"><span class="icon">🏠</span>在售房源</div><div style="font-size:13px;color:#718096;">登录后查看本案场房源，并预约带看。</div>';
+      return;
+    }
+    try {
+      const data = await Pilot.request('api/listings?projectId=' + encodeURIComponent(projectId));
+      listings = data.listings || [];
+      note = '试点服务 · ' + ((Pilot.user && Pilot.user.orgName) || '');
+    } catch (err) {
+      box.innerHTML = '<div class="section-title"><span class="icon">🏠</span>在售房源</div><div style="font-size:13px;color:#c05621;">' + escHtml(err.message) + '</div>';
+      return;
+    }
+  }
+  let html = '<div class="section-title"><span class="icon">🏠</span>在售房源</div>';
+  if (!listings.length) {
+    html += '<div style="font-size:13px;color:#718096;">本案场暂时没有可预约的房源。</div>';
+  }
+  listings.forEach((item) => {
+    html += '<div class="card-sm"><div style="font-weight:700;">' + escHtml(item.title) + '</div>';
+    html += '<div style="font-size:12px;color:#718096;margin:4px 0;">' + escHtml(item.layout) + ' · ' + escHtml(item.area) + '㎡ · ' + escHtml(item.priceWan) + '万 · ' + escHtml(item.status) + '</div>';
+    html += '<button class="btn btn-outline btn-sm" onclick="bookViewing(\'' + projectId + '\',\'' + item.id + '\',\'' + escHtml(item.title) + '\')">预约带看</button></div>';
+  });
+  html += '<div style="font-size:11px;color:#a0aec0;">' + escHtml(note) + '</div>';
+  box.innerHTML = html;
+}
+function bookViewing(projectId, listingId, title) {
+  const slots = ['2026-08-02 10:00', '2026-08-02 14:00', '2026-08-03 15:00'];
+  showSheet('预约带看', '<div style="font-weight:700;margin-bottom:8px;">' + title + '</div>'
+    + slots.map((slot, index) => '<label style="display:block;padding:8px 0;"><input type="radio" name="viewSlot" value="' + slot + '"' + (index === 0 ? ' checked' : '') + '> ' + slot + '</label>').join('')
+    + '<input id="viewNote" placeholder="想看的重点，例如学区、朝向" style="width:100%;margin:8px 0;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;">'
+    + '<button class="btn btn-primary" style="width:100%" onclick="submitViewing(\'' + projectId + '\',\'' + listingId + '\')">提交预约</button>');
+}
+async function submitViewing(projectId, listingId) {
+  const slot = document.querySelector('input[name="viewSlot"]:checked')?.value;
+  const note = document.getElementById('viewNote')?.value || '';
+  if (!slot) { showAppToast('请选择时间'); return; }
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) { showAppToast('请先登录再预约带看'); showLoginModal('login'); return; }
+    try {
+      await Pilot.request('api/viewings', { method: 'POST', body: { projectId, listingId, slot, note } });
+      document.getElementById('appSheet')?.remove();
+      showAppToast('带看已提交，案场 GP 可以确认');
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
+  const list = readJson('hf_viewings', []);
+  list.unshift({ id: 'v' + Date.now().toString(36), projectId, listingId, listingTitle: listingId, slot, note, status: '待确认', at: new Date().toISOString() });
+  writeJson('hf_viewings', list.slice(0, 30));
+  document.getElementById('appSheet')?.remove();
+  showAppToast('带看已记在本机。接上试点服务后会按账号保存');
+}
+async function saveCurrentDesign() {
+  const modules = Object.assign({}, selectedModules);
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) { showAppToast('请先登录再保存方案'); showLoginModal('login'); return; }
+    try {
+      await Pilot.request('api/designs', { method: 'POST', body: { projectId: 'p1', modules } });
+      logBrowseEvent('module_select', { action: 'save' });
+      showAppToast('方案已保存到试点服务，可在「我的设计方案」查看');
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
   const designs = readJson('hf_designs', []);
   designs.unshift({
     project: '翡翠湾花园',
-    modules: Object.assign({}, selectedModules),
+    modules,
     savedAt: new Date().toISOString()
   });
   writeJson('hf_designs', designs.slice(0, 8));
@@ -1542,6 +1691,8 @@ function renderMe() {
     // 菜单列表
     html += '<div class="menu-list">';
     html += '<div class="menu-item" onclick="openSub(\'design\')"><div class="left"><span>🎨</span> 我的设计方案</div><div class="right">›</div></div>';
+    html += '<div class="menu-item" onclick="openSub(\'viewings\')"><div class="left"><span>🗓️</span> 带看与跟进</div><div class="right">›</div></div>';
+    html += '<div class="menu-item" onclick="showInstallHelp()"><div class="left"><span>📲</span> 安装到主屏幕</div><div class="right">›</div></div>';
     html += '<div class="menu-item" onclick="openSub(\'notifications\')"><div class="left"><span>🔔</span> 消息通知</div><div class="right"><span class="badge-dot"></span> ›</div></div>';
     html += '<div class="menu-item" onclick="openSub(\'invite\')"><div class="left"><span>📨</span> 邀请好友</div><div class="right">得奖励 ›</div></div>';
     html += '<div class="menu-item" onclick="openSub(\'invest-guide\')"><div class="left"><span>📖</span> 投资指南</div><div class="right">›</div></div>';
@@ -1717,16 +1868,26 @@ function openInvestIntent(projectId) {
     + '<button class="btn btn-orange" style="width:100%" onclick="submitInvestIntent(\'' + p.id + '\')">提交认购意向</button>');
 }
 
-function submitInvestIntent(projectId) {
+async function submitInvestIntent(projectId) {
   const p = lpProjects.find(x => x.id === projectId);
   const amount = document.getElementById('intentAmount')?.value;
   const name = (document.getElementById('intentName')?.value || (currentUser && currentUser.name) || '访客').trim();
   if (!amount || Number(amount) <= 0) { showAppToast('请填写意向金额'); return; }
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) { showAppToast('请先登录再提交认购意向'); showLoginModal('login'); return; }
+    try {
+      await Pilot.request('api/intents', { method: 'POST', body: { projectId, amount: Number(amount), name } });
+      document.getElementById('appSheet')?.remove();
+      showAppToast('意向已写入试点服务，只有你和本案场 GP 能看到');
+      logBrowseEvent('lp_view', { project: p.name, amount });
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
   const list = readJson('hf_invest_intents', []);
   list.unshift({ projectId, project: p.name, amount: Number(amount), name, at: new Date().toISOString() });
   writeJson('hf_invest_intents', list.slice(0, 30));
   document.getElementById('appSheet')?.remove();
-  showAppToast('意向已记录，GP 后台「LP管理」可看到');
+  showAppToast('意向已记录在本机，GP 后台「LP管理」可看到');
   logBrowseEvent('lp_view', { project: p.name, amount });
 }
 
@@ -1751,7 +1912,7 @@ function pickStar(n) {
   box.querySelectorAll('span').forEach(s => { s.textContent = Number(s.dataset.n) <= n ? '★' : '☆'; s.style.color = '#f6ad55'; });
 }
 
-function submitStageReview(projectId) {
+async function submitStageReview(projectId) {
   const p = lpProjects.find(x => x.id === projectId);
   const text = (document.getElementById('reviewText')?.value || '').trim() || '阶段体验符合预期';
   const score = window._reviewScore || 5;
@@ -1764,6 +1925,20 @@ function submitStageReview(projectId) {
     date: new Date().toISOString().slice(0, 10),
     source: 'client'
   };
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) { showAppToast('请先登录再提交评价'); showLoginModal('login'); return; }
+    try {
+      const saved = await Pilot.request('api/reviews', { method: 'POST', body: { projectId, score, text, stage: item.stage } });
+      item.user = saved.review.user;
+      item.text = saved.review.text;
+      evaluations.unshift(item);
+      document.getElementById('appSheet')?.remove();
+      showAppToast('评价已写入试点服务');
+      logBrowseEvent('rate', { project: p.name, score });
+      if (currentTab === 'discover') renderDiscover();
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
   evaluations.unshift(item);
   const extra = readJson('hf_client_reviews', []);
   extra.unshift(item);
@@ -1800,10 +1975,35 @@ function analyzeDemand(text) {
   return { tags, budget, matches };
 }
 
-function submitDemand() {
+function paintDemandResult(record, footer) {
+  const box = document.getElementById('demandResult');
+  if (!box) return;
+  const tags = record.tags || [];
+  const matches = record.matches || [];
+  box.innerHTML = '<div style="font-weight:700;margin-bottom:8px;">匹配结果</div>'
+    + (tags.length ? '<div style="margin-bottom:8px;">' + tags.map(t => '<span class="tag tag-blue" style="margin-right:6px;">' + escHtml(t) + '</span>').join('') + '</div>' : '<div style="font-size:12px;color:#718096;margin-bottom:8px;">未抽出明确标签，已按综合分推荐。</div>')
+    + matches.map(m => '<div class="card-sm" style="cursor:pointer" onclick="closeSub(\'demand\');openProjectDetail(\'' + m.id + '\')"><div style="display:flex;justify-content:space-between;"><b>' + escHtml(m.name) + '</b><span style="color:#38a169;font-weight:700;">' + m.score + '分</span></div><div style="font-size:12px;color:#718096;">' + escHtml(m.reason) + ' · 点击查看</div></div>').join('')
+    + '<div style="font-size:12px;color:#718096;margin-top:6px;">' + escHtml(footer) + '</div>';
+}
+async function submitDemand() {
   const input = document.getElementById('demandText');
   const text = (input?.value || '').trim();
   if (text.length < 4) { showAppToast('请再具体描述一下户型、地段或预算'); return; }
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) { showAppToast('请先登录，需求会记在你的账号下'); showLoginModal('login'); return; }
+    try {
+      const saved = await Pilot.request('api/demands', { method: 'POST', body: { text } });
+      const record = saved.demand;
+      if (record.tags && record.tags.length) {
+        userProfile.tags = Array.from(new Set((userProfile.tags || []).concat(record.tags)));
+        writeJson('hf_user_profile', userProfile);
+      }
+      logBrowseEvent('demand_submit', { tags: record.tags });
+      paintDemandResult(record, '已写入试点服务，只对你和本案场 GP 可见');
+      showAppToast('需求已提交');
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
   const result = analyzeDemand(text);
   const record = {
     id: 'd' + Date.now().toString(36),
@@ -1822,12 +2022,7 @@ function submitDemand() {
     writeJson('hf_user_profile', userProfile);
   }
   logBrowseEvent('demand_submit', { tags: result.tags });
-  const box = document.getElementById('demandResult');
-  if (!box) return;
-  box.innerHTML = '<div style="font-weight:700;margin-bottom:8px;">匹配结果（本地规则，非云端模型）</div>'
-    + (result.tags.length ? '<div style="margin-bottom:8px;">' + result.tags.map(t => '<span class="tag tag-blue" style="margin-right:6px;">' + t + '</span>').join('') + '</div>' : '<div style="font-size:12px;color:#718096;margin-bottom:8px;">未抽出明确标签，已按综合分推荐。</div>')
-    + result.matches.map(m => '<div class="card-sm" style="cursor:pointer" onclick="closeSub(\'demand\');openProjectDetail(\'' + m.id + '\')"><div style="display:flex;justify-content:space-between;"><b>' + m.name + '</b><span style="color:#38a169;font-weight:700;">' + m.score + '分</span></div><div style="font-size:12px;color:#718096;">' + m.reason + ' · 点击查看</div></div>').join('')
-    + '<div style="font-size:12px;color:#718096;margin-top:6px;">这条需求已保存在本机。用同一地址打开 GP 后台的「需求洞察」即可看到。</div>';
+  paintDemandResult(record, '这条需求保存在本机。同一地址打开 GP 后台的「需求洞察」即可看到。');
   showAppToast('需求已提交，并完成匹配');
 }
 
@@ -2044,19 +2239,15 @@ function openSub(name) {
     case 'design':
       html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>我的设计方案</h3></div>';
       html += '<div style="padding:16px">';
-      const savedDesigns = readJson('hf_designs', []);
-      if (!savedDesigns.length) {
-        html += '<div class="card"><div style="font-weight:700;margin-bottom:6px;">还没有保存的方案</div><div style="font-size:13px;color:#718096;margin-bottom:10px;">去共创里选户型、风格和智能包，点「保存方案」。</div>';
-        html += '<button class="btn btn-primary" onclick="closeSub(\'design\');switchTab(\'cocreate\')">去共创</button></div>';
-      }
-      savedDesigns.forEach(d => {
-        const bits = Object.keys(d.modules || {}).map(k => k + '：' + d.modules[k]).join(' ｜ ');
-        html += '<div class="card" onclick="closeSub(\'design\');switchTab(\'cocreate\')" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:32px">🏘️</div>';
-        html += '<div><div style="font-weight:700">' + d.project + ' · 我的方案</div><div style="font-size:12px;color:#718096">' + (bits || '已保存') + '</div></div></div></div>';
-      });
+      html += '<div id="savedDesigns">' + renderSavedDesignCards(readJson('hf_designs', [])) + '</div>';
       html += '<div class="card"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:32px">🏔️</div>';
       html += '<div><div style="font-weight:700">云栖山居 · 参考方案</div><div style="font-size:12px;color:#718096">户型: 四房两厅三卫 ｜ 风格: 新中式 ｜ 庭院: 中式庭院</div></div></div></div>';
       html += '</div>';
+      break;
+
+    case 'viewings':
+      html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>带看与跟进</h3></div>';
+      html += '<div style="padding:16px" id="viewingPage"><div style="font-size:13px;color:#718096;">正在读取…</div></div>';
       break;
 
     case 'review':
@@ -2076,6 +2267,73 @@ function openSub(name) {
 
   el.innerHTML = html;
   el.classList.add('open');
+  if (name === 'design') loadDesigns();
+  if (name === 'viewings') loadViewings();
+}
+
+function renderSavedDesignCards(list) {
+  if (!list.length) {
+    return '<div class="card"><div style="font-weight:700;margin-bottom:6px;">还没有保存的方案</div><div style="font-size:13px;color:#718096;margin-bottom:10px;">去共创里选户型、风格和智能包，点「保存方案」。</div><button class="btn btn-primary" onclick="closeSub(\'design\');switchTab(\'cocreate\')">去共创</button></div>';
+  }
+  return list.map((item) => {
+    const bits = Object.keys(item.modules || {}).map((key) => key + '：' + item.modules[key]).join(' ｜ ');
+    return '<div class="card" onclick="closeSub(\'design\');switchTab(\'cocreate\')" style="cursor:pointer"><div style="font-weight:700;">' + escHtml(item.project || '方案') + '</div><div style="font-size:12px;color:#718096;">' + escHtml(bits || '已保存') + '</div></div>';
+  }).join('');
+}
+async function loadDesigns() {
+  const box = document.getElementById('savedDesigns');
+  if (!box || !window.Pilot || !Pilot.online || !Pilot.token) return;
+  try {
+    const data = await Pilot.request('api/designs');
+    box.innerHTML = renderSavedDesignCards(data.designs || []);
+  } catch (err) {
+    box.innerHTML = '<div class="card">' + escHtml(err.message) + '</div>';
+  }
+}
+async function loadViewings() {
+  const box = document.getElementById('viewingPage');
+  if (!box) return;
+  let viewings = readJson('hf_viewings', []);
+  let followups = readJson('hf_followups', []);
+  if (window.Pilot && Pilot.online) {
+    if (!Pilot.token) {
+      box.innerHTML = '<div class="card">登录后可以看到你的带看和案场跟进。</div>';
+      return;
+    }
+    try {
+      const [v, f] = await Promise.all([Pilot.request('api/viewings'), Pilot.request('api/followups')]);
+      viewings = v.viewings || [];
+      followups = f.followups || [];
+    } catch (err) {
+      box.innerHTML = '<div class="card">' + escHtml(err.message) + '</div>';
+      return;
+    }
+  }
+  let html = '<div class="section-title">我的带看</div>';
+  if (!viewings.length) html += '<div class="card" style="font-size:13px;color:#718096;">还没有预约。打开项目详情里的房源即可预约。</div>';
+  viewings.forEach((item) => {
+    html += '<div class="card-sm"><b>' + escHtml(item.listingTitle || item.listingId || '带看') + '</b><div style="font-size:12px;color:#718096;">' + escHtml(item.slot) + ' · ' + escHtml(item.status) + '</div></div>';
+  });
+  html += '<div class="section-title">案场跟进</div>';
+  if (!followups.length) html += '<div class="card" style="font-size:13px;color:#718096;">GP 写下的跟进会出现在这里。静态演示时后台写入的记录也在本机。</div>';
+  followups.forEach((item) => {
+    html += '<div class="card-sm"><b>' + escHtml(item.kind || '跟进') + '</b> ' + escHtml(item.text) + '<div style="font-size:12px;color:#718096;">' + escHtml(item.author || '') + '</div></div>';
+  });
+  box.innerHTML = html;
+}
+function showInstallHelp() {
+  const promptBtn = window._pwaPrompt
+    ? '<button class="btn btn-orange" style="width:100%;margin-top:8px" onclick="installPwa()">安装到主屏幕</button>'
+    : '';
+  showSheet('安装房找人', '<p style="font-size:14px;line-height:1.7;">安卓 Chrome 会弹出「安装」。也可以用浏览器菜单里的「安装应用」或「添加到主屏幕」。</p><p style="font-size:14px;line-height:1.7;margin-top:8px;">iPhone 请用 Safari：分享 → 添加到主屏幕。装好后从桌面图标打开，不经过应用商店。</p>' + promptBtn);
+}
+async function installPwa() {
+  if (!window._pwaPrompt) { showAppToast('请用浏览器菜单安装'); return; }
+  window._pwaPrompt.prompt();
+  await window._pwaPrompt.userChoice;
+  window._pwaPrompt = null;
+  const banner = document.getElementById('pwaBanner');
+  if (banner) banner.hidden = true;
 }
 
 function closeSub(name) {
@@ -2272,13 +2530,27 @@ function sendLoginCode() {
   }, 1000);
 }
 
-function doLogin(mode) {
+async function doLogin(mode) {
   const phone = document.getElementById('loginPhone')?.value;
   const code = document.getElementById('loginCode')?.value;
   if (!phone || phone.length !== 11) { showAppToast('请输入正确的手机号'); return; }
   if (!code || code.length < 4) { showAppToast('请输入验证码'); return; }
 
-  // 模拟登录
+  if (window.Pilot && Pilot.online) {
+    if (!/^\d{6}$/.test(code)) { showAppToast('试点服务需要 6 位验证码'); return; }
+    try {
+      const nickname = document.getElementById('regNickname')?.value;
+      const user = await Pilot.login(phone, code, { name: nickname });
+      applySession(toClientUser(user));
+      closeLoginModal();
+      showAppToast('已登录 ' + (user.orgName || '试点服务'));
+      logBrowseEvent('login', { phone: phone.slice(-4), mode, via: 'pilot' });
+      refreshAfterLogin();
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
+
+  // 静态演示：模拟登录
   let user = mockUsers[phone];
   if (!user) {
     if (mode === 'register') {
@@ -2319,9 +2591,20 @@ function doLogin(mode) {
   if (currentTab === 'discover') renderDiscover();
 }
 
-function wechatLogin() {
+async function wechatLogin() {
+  if (window.Pilot && Pilot.online) {
+    try {
+      const user = await Pilot.login('', '', { method: 'wechat', name: '微信用户' });
+      applySession(toClientUser(user));
+      closeLoginModal();
+      showAppToast('已用演示微信身份登录试点服务');
+      logBrowseEvent('login', { method: 'wechat', via: 'pilot' });
+      refreshAfterLogin();
+    } catch (err) { showAppToast(err.message); }
+    return;
+  }
   showAppToast('正在使用演示微信身份登录');
-  // 模拟微信OAuth
+  // 静态演示：模拟微信OAuth
   const mockWxUser = { name:'微信用户', id:'FZR_WX' + Date.now().toString(36).toUpperCase(), tier:'bronze', avatar:'微', phone:'未绑定', invest:0, projects:[], joinDate:new Date().toISOString().slice(0,7), points:50 };
   currentUser = mockWxUser;
   isLoggedIn = true;
@@ -2334,7 +2617,10 @@ function wechatLogin() {
   if (currentTab === 'discover') renderDiscover();
 }
 
-function doLogout() {
+async function doLogout() {
+  if (window.Pilot && Pilot.online) {
+    try { await Pilot.logout(); } catch (err) {}
+  }
   currentUser = null;
   isLoggedIn = false;
   localStorage.removeItem('hf_current_user');
@@ -2719,6 +3005,46 @@ switchTab = function(tab) {
 
 // 初始化
 setTimeout(() => Voice.init(), 1000);
+
+function setupInstall() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone) return;
+  if (localStorage.getItem('hf_pwa_dismiss')) return;
+  const banner = document.getElementById('pwaBanner');
+  const dismiss = document.getElementById('pwaDismiss');
+  if (dismiss) dismiss.onclick = () => {
+    localStorage.setItem('hf_pwa_dismiss', '1');
+    if (banner) banner.hidden = true;
+  };
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    window._pwaPrompt = event;
+    if (banner) banner.hidden = false;
+    const button = document.getElementById('pwaInstall');
+    if (button) button.onclick = () => installPwa();
+  });
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (ios && banner) {
+    banner.hidden = false;
+    const text = document.getElementById('pwaText');
+    if (text) text.textContent = '用 Safari 点分享，再选「添加到主屏幕」。';
+    const button = document.getElementById('pwaInstall');
+    if (button) button.hidden = true;
+  }
+}
+setupInstall();
+if (window.Pilot) {
+  Pilot.probe().then(() => {
+    if (Pilot.online && Pilot.user && Pilot.user.role === 'client') {
+      applySession(toClientUser(Pilot.user));
+    }
+    paintPilotChip();
+    if (currentTab === 'discover') renderDiscover();
+    if (currentTab === 'me') renderMe();
+  });
+}
 </script>
 </body>
 </html>
