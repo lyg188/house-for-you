@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { openDatabase, publicUser } from './db.mjs';
+import { openDatabase, publicUser, writeAudit } from './db.mjs';
 import { hashPassword, passwordError, verifyPassword } from './passwords.mjs';
 import { assignedCustomerIds, canSeeCustomer, canSeeLead, isAdmin, isTeam } from './access.mjs';
+import { buildAnalytics } from './analytics.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = {
@@ -604,7 +605,9 @@ async function handleApi(db, req, res, url) {
       send(res, 403, { error: '客户不能查看案场团队' });
       return;
     }
-    const rows = db.prepare(`SELECT * FROM users WHERE org_id = ? AND role IN ('admin', 'gp', 'sales', 'reception') ORDER BY name`).all(actor.org_id);
+    const rows = isAdmin(actor)
+      ? db.prepare(`SELECT * FROM users WHERE org_id = ? AND role != 'client' ORDER BY name`).all(actor.org_id)
+      : db.prepare(`SELECT * FROM users WHERE org_id = ? AND role IN ('admin', 'gp', 'sales', 'reception') ORDER BY name`).all(actor.org_id);
     send(res, 200, {
       members: rows.map((row) => isAdmin(actor) ? publicUser(db, row) : { id: row.id, name: row.name, role: row.role, avatar: row.avatar })
     });
@@ -622,8 +625,8 @@ async function handleApi(db, req, res, url) {
       send(res, 400, { error: '请输入 11 位手机号' });
       return;
     }
-    if (!['admin', 'sales', 'reception'].includes(role)) {
-      send(res, 400, { error: '角色只能是管理员、销售或案场接待' });
+    if (!['admin', 'sales', 'reception', 'construction', 'supplier', 'lp'].includes(role)) {
+      send(res, 400, { error: '角色只能是管理员、销售、案场接待、施工、材料供应或 LP' });
       return;
     }
     const problem = passwordError(password);
@@ -760,6 +763,14 @@ async function handleApi(db, req, res, url) {
       db.prepare('UPDATE leads SET customer_id = ? WHERE id = ?').run(customer.id, lead.id);
     }
     db.prepare('UPDATE leads SET status = ?, assignee_id = ?, updated_at = ? WHERE id = ?').run(status, assigneeId, new Date().toISOString(), lead.id);
+    writeAudit(db, {
+      orgId: actor.org_id,
+      actorId: actor.id,
+      entityType: 'lead',
+      entityId: lead.id,
+      action: 'update',
+      summary: lead.name + ' → ' + status
+    });
     send(res, 200, { lead: leadView(db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id)) });
     return;
   }
@@ -802,7 +813,137 @@ async function handleApi(db, req, res, url) {
     return;
   }
 
+  if (method === 'GET' && url.pathname === '/api/analytics') {
+    const user = requireUser(db, req);
+    const report = buildAnalytics(db, user);
+    if (!report) {
+      send(res, 403, { error: '当前角色没有分析视图' });
+      return;
+    }
+    send(res, 200, { report });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/construction-logs') {
+    const user = requireUser(db, req);
+    let rows = [];
+    if (isAdmin(user)) {
+      rows = db.prepare('SELECT * FROM construction_logs WHERE org_id = ? ORDER BY created_at DESC').all(user.org_id);
+    } else if (user.role === 'construction') {
+      rows = db.prepare(`SELECT construction_logs.* FROM construction_logs
+        JOIN project_members ON project_members.project_id = construction_logs.project_id
+        WHERE project_members.user_id = ? AND project_members.duty = 'construction'
+        ORDER BY construction_logs.created_at DESC`).all(user.id);
+    } else {
+      send(res, 403, { error: '施工记录不对当前角色开放' });
+      return;
+    }
+    send(res, 200, { logs: rows.map(logView) });
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/construction-logs') {
+    const user = requireUser(db, req);
+    if (user.role !== 'construction' && !isAdmin(user)) {
+      send(res, 403, { error: '只有施工人员或管理员可以记施工日志' });
+      return;
+    }
+    const body = await readBody(req);
+    const project = requireProject(db, user.org_id, body.projectId);
+    if (user.role === 'construction' && !hasDuty(db, user, project.id, 'construction')) {
+      send(res, 404, { error: '你没有被派到这个项目' });
+      return;
+    }
+    const title = String(body.title || '').trim();
+    const text = String(body.body || '').trim();
+    if (!title || !text) {
+      send(res, 400, { error: '请填写标题和内容' });
+      return;
+    }
+    const id = nid('lg');
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO construction_logs
+      (id, org_id, project_id, author_id, title, body, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, user.org_id, project.id, user.id, title.slice(0, 40), text.slice(0, 500), now, now);
+    writeAudit(db, { orgId: user.org_id, actorId: user.id, entityType: 'construction_log', entityId: id, action: 'create', summary: title });
+    send(res, 201, { log: logView(db.prepare('SELECT * FROM construction_logs WHERE id = ?').get(id)) });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/material-orders') {
+    const user = requireUser(db, req);
+    let rows = [];
+    if (isAdmin(user)) {
+      rows = db.prepare('SELECT * FROM material_orders WHERE org_id = ? ORDER BY created_at DESC').all(user.org_id);
+    } else if (user.role === 'supplier') {
+      rows = db.prepare('SELECT * FROM material_orders WHERE supplier_id = ? ORDER BY created_at DESC').all(user.id);
+    } else if (user.role === 'construction') {
+      rows = db.prepare(`SELECT material_orders.* FROM material_orders
+        JOIN project_members ON project_members.project_id = material_orders.project_id
+        WHERE project_members.user_id = ? AND project_members.duty = 'construction'`).all(user.id);
+    } else {
+      send(res, 403, { error: '材料订单不对当前角色开放' });
+      return;
+    }
+    const hidePrice = user.role === 'construction';
+    send(res, 200, { orders: rows.map((row) => orderView(row, hidePrice)) });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/supplier-documents') {
+    const user = requireUser(db, req);
+    let rows = [];
+    if (isAdmin(user)) {
+      rows = db.prepare('SELECT * FROM supplier_documents WHERE org_id = ? ORDER BY created_at DESC').all(user.org_id);
+    } else if (user.role === 'supplier') {
+      rows = db.prepare('SELECT * FROM supplier_documents WHERE supplier_id = ? ORDER BY created_at DESC').all(user.id);
+    } else {
+      send(res, 403, { error: '供应文件不对当前角色开放' });
+      return;
+    }
+    send(res, 200, { documents: rows.map(docView) });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/lp/positions') {
+    const user = requireUser(db, req);
+    if (user.role !== 'lp' && !isAdmin(user)) {
+      send(res, 403, { error: 'LP 持仓不对当前角色开放' });
+      return;
+    }
+    const rows = user.role === 'lp'
+      ? db.prepare(`SELECT lp_positions.*, projects.name AS project_name FROM lp_positions
+          JOIN projects ON projects.id = lp_positions.project_id WHERE lp_positions.user_id = ?`).all(user.id)
+      : db.prepare(`SELECT lp_positions.*, projects.name AS project_name FROM lp_positions
+          JOIN projects ON projects.id = lp_positions.project_id WHERE lp_positions.org_id = ?`).all(user.org_id);
+    send(res, 200, { positions: rows.map(positionView) });
+    return;
+  }
+
   send(res, 404, { error: '没有这个接口' });
+}
+
+function hasDuty(db, user, projectId, duty) {
+  return !!db.prepare(`SELECT id FROM project_members
+    WHERE user_id = ? AND project_id = ? AND duty = ? AND org_id = ?`).get(user.id, projectId, duty, user.org_id);
+}
+
+function logView(row) {
+  return { id: row.id, projectId: row.project_id, title: row.title, body: row.body, createdAt: row.created_at };
+}
+
+function orderView(row, hidePrice) {
+  const view = { id: row.id, projectId: row.project_id, title: row.title, quantity: row.quantity, status: row.status };
+  if (!hidePrice) view.amountWan = row.amount_wan;
+  return view;
+}
+
+function docView(row) {
+  return { id: row.id, orderId: row.order_id, title: row.title, body: row.body, createdAt: row.created_at };
+}
+
+function positionView(row) {
+  return { id: row.id, project: row.project_name, projectId: row.project_id, amountWan: row.amount_wan, shareBps: row.share_bps, status: row.status };
 }
 
 function rowsForActor(db, user, table, selectSql) {

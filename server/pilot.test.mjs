@@ -311,3 +311,73 @@ test('team roles stay inside their site and assignment', async () => {
     await app.close();
   }
 });
+
+test('internal materials stay inside the role and the site', async () => {
+  const app = await boot();
+  try {
+    const client = await login(app.port, '13800001111');
+    const lp = await login(app.port, '13800000004');
+    const build = await login(app.port, '13800000005');
+    const supply = await login(app.port, '13800000006');
+    const admin = await login(app.port, '13800000000');
+    const nbBuild = await login(app.port, '13600000005');
+    const sales = await login(app.port, '13800000001');
+
+    for (const token of [client.token, lp.token, supply.token, sales.token]) {
+      const logs = await call(app.port, '/api/construction-logs', { token });
+      assert.equal(logs.status, 403);
+    }
+    for (const token of [client.token, lp.token, sales.token, build.token]) {
+      const docs = await call(app.port, '/api/supplier-documents', { token });
+      assert.equal(docs.status, 403);
+    }
+    const clientOrders = await call(app.port, '/api/material-orders', { token: client.token });
+    assert.equal(clientOrders.status, 403);
+    const lpOrders = await call(app.port, '/api/material-orders', { token: lp.token });
+    assert.equal(lpOrders.status, 403);
+    const lpNotes = await call(app.port, '/api/notes?targetType=listing&targetId=l1', { token: lp.token });
+    assert.equal(lpNotes.status, 404);
+
+    const ownLogs = await call(app.port, '/api/construction-logs', { token: build.token });
+    assert.equal(ownLogs.status, 200);
+    assert.equal(ownLogs.data.logs.length, 1);
+    assert.match(ownLogs.data.logs[0].body, /未对客户公开/);
+    const deliveries = await call(app.port, '/api/material-orders', { token: build.token });
+    assert.equal(deliveries.status, 200);
+    assert.equal(deliveries.data.orders[0].amountWan, undefined);
+    const buildDocs = await call(app.port, '/api/supplier-documents', { token: build.token });
+    assert.equal(buildDocs.status, 403);
+    const buildPositions = await call(app.port, '/api/lp/positions', { token: build.token });
+    assert.equal(buildPositions.status, 403);
+
+    const supplyLogs = await call(app.port, '/api/construction-logs', { token: supply.token });
+    assert.equal(supplyLogs.status, 403);
+    const supplyOrders = await call(app.port, '/api/material-orders', { token: supply.token });
+    assert.equal(supplyOrders.data.orders.length, 1);
+    assert.equal(supplyOrders.data.orders[0].amountWan, 48);
+    const nbOrders = await call(app.port, '/api/material-orders', { token: nbBuild.token });
+    assert.ok(!nbOrders.data.orders.some((item) => item.title.includes('螺纹钢')));
+    const nbLogs = await call(app.port, '/api/construction-logs', { token: nbBuild.token });
+    assert.ok(!nbLogs.data.logs.some((item) => item.title.includes('15F')));
+
+    const positions = await call(app.port, '/api/lp/positions', { token: lp.token });
+    assert.equal(positions.status, 200);
+    assert.equal(positions.data.positions[0].project, '翡翠湾花园');
+    const clientPositions = await call(app.port, '/api/lp/positions', { token: client.token });
+    assert.equal(clientPositions.status, 403);
+
+    const adminReport = await call(app.port, '/api/analytics', { token: admin.token });
+    assert.equal(adminReport.data.report.scope, 'org');
+    assert.ok(adminReport.data.report.constructionLogs >= 1);
+    const clientReport = await call(app.port, '/api/analytics', { token: client.token });
+    assert.equal(clientReport.data.report.constructionLogs, undefined);
+    assert.equal(clientReport.data.report.openMaterialOrders, undefined);
+    const lpReport = await call(app.port, '/api/analytics', { token: lp.token });
+    assert.equal(lpReport.data.report.role, 'lp');
+    assert.equal(lpReport.data.report.constructionLogs, undefined);
+    const buildReport = await call(app.port, '/api/analytics', { token: build.token });
+    assert.equal(JSON.stringify(buildReport.data.report).includes('amountWan'), false);
+  } finally {
+    await app.close();
+  }
+});
