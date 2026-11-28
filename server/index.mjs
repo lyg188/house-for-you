@@ -4,6 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, publicUser } from './db.mjs';
+import { hashPassword, passwordError, verifyPassword } from './passwords.mjs';
+import { assignedCustomerIds, canSeeCustomer, canSeeLead, isAdmin, isTeam } from './access.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const types = {
@@ -101,12 +103,12 @@ function requireUser(db, req) {
   return user;
 }
 
-function requireGp(db, req) {
+function requireAdmin(db, req) {
   const user = requireUser(db, req);
-  if (user.role !== 'gp') {
-    const error = new Error('gp');
+  if (!isAdmin(user)) {
+    const error = new Error('admin');
     error.status = 403;
-    error.publicMessage = '只有本案场 GP 可以做这件事';
+    error.publicMessage = '只有案场管理员可以做这件事';
     throw error;
   }
   return user;
@@ -197,28 +199,49 @@ async function handleApi(db, req, res, url) {
 
   if (method === 'POST' && url.pathname === '/api/auth/login') {
     const body = await readBody(req);
-    if (body.method === 'wechat') {
-      const existing = db.prepare('SELECT * FROM users WHERE phone = ?').get('wxdemo00001');
-      const user = existing || createClient(db, 'hz', 'wxdemo00001', body.name || '微信用户', 'bronze');
-      send(res, 200, { token: issueToken(db, user.id), user: publicUser(db, user) });
+    if (body.code || body.method === 'wechat') {
+      send(res, 401, { error: '请使用手机号和密码登录' });
       return;
     }
     const phone = String(body.phone || '');
-    const code = String(body.code || '');
+    const password = String(body.password || '');
+    if (!/^1\d{10}$/.test(phone) || !password) {
+      send(res, 400, { error: '请输入手机号和密码' });
+      return;
+    }
+    const user = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      send(res, 401, { error: '手机号或密码不正确' });
+      return;
+    }
+    send(res, 200, { token: issueToken(db, user.id), user: publicUser(db, user) });
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/auth/register') {
+    const body = await readBody(req);
+    const phone = String(body.phone || '');
+    const password = String(body.password || '');
+    const name = String(body.name || '').trim();
     if (!/^1\d{10}$/.test(phone)) {
       send(res, 400, { error: '请输入 11 位手机号' });
       return;
     }
-    if (!/^\d{6}$/.test(code)) {
-      send(res, 400, { error: '验证码应为 6 位数字' });
+    const problem = passwordError(password);
+    if (problem) {
+      send(res, 400, { error: problem });
       return;
     }
-    let user = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
-    if (!user) {
-      const name = String(body.name || '').trim() || ('用户' + phone.slice(-4));
-      user = createClient(db, 'hz', phone, name.slice(0, 20), 'bronze');
+    if (name.length < 1) {
+      send(res, 400, { error: '请填写姓名' });
+      return;
     }
-    send(res, 200, { token: issueToken(db, user.id), user: publicUser(db, user) });
+    if (db.prepare('SELECT id FROM users WHERE phone = ?').get(phone)) {
+      send(res, 409, { error: '这个手机号已经有账号' });
+      return;
+    }
+    const user = createClient(db, 'hz', phone, name.slice(0, 20), 'bronze', password);
+    send(res, 201, { token: issueToken(db, user.id), user: publicUser(db, user) });
     return;
   }
 
@@ -255,7 +278,7 @@ async function handleApi(db, req, res, url) {
   }
 
   if (method === 'POST' && url.pathname === '/api/listings') {
-    const gp = requireGp(db, req);
+    const gp = requireAdmin(db, req);
     const body = await readBody(req);
     const project = requireProject(db, gp.org_id, body.projectId);
     const title = String(body.title || '').trim();
@@ -282,13 +305,12 @@ async function handleApi(db, req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/demands') {
     const user = requireUser(db, req);
-    const rows = user.role === 'gp'
-      ? db.prepare(`SELECT demands.*, users.name AS user_name FROM demands
-          JOIN users ON users.id = demands.user_id
-          WHERE demands.org_id = ? ORDER BY demands.created_at DESC`).all(user.org_id)
-      : db.prepare(`SELECT demands.*, users.name AS user_name FROM demands
-          JOIN users ON users.id = demands.user_id
-          WHERE demands.user_id = ? ORDER BY demands.created_at DESC`).all(user.id);
+    const rows = rowsForActor(db, user, 'demands', `SELECT demands.*, users.name AS user_name FROM demands
+      JOIN users ON users.id = demands.user_id`);
+    if (rows === null) {
+      send(res, 403, { error: '当前角色不能查看客户需求' });
+      return;
+    }
     send(res, 200, { demands: rows.map((row) => demandView(row, row.user_name)) });
     return;
   }
@@ -320,15 +342,13 @@ async function handleApi(db, req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/reviews') {
     const user = requireUser(db, req);
-    const rows = user.role === 'gp'
-      ? db.prepare(`SELECT reviews.*, users.name AS user_name, projects.name AS project_name
-          FROM reviews JOIN users ON users.id = reviews.user_id
-          JOIN projects ON projects.id = reviews.project_id
-          WHERE reviews.org_id = ? ORDER BY reviews.created_at DESC`).all(user.org_id)
-      : db.prepare(`SELECT reviews.*, users.name AS user_name, projects.name AS project_name
-          FROM reviews JOIN users ON users.id = reviews.user_id
-          JOIN projects ON projects.id = reviews.project_id
-          WHERE reviews.user_id = ? ORDER BY reviews.created_at DESC`).all(user.id);
+    const rows = rowsForActor(db, user, 'reviews', `SELECT reviews.*, users.name AS user_name, projects.name AS project_name
+      FROM reviews JOIN users ON users.id = reviews.user_id
+      JOIN projects ON projects.id = reviews.project_id`);
+    if (rows === null) {
+      send(res, 403, { error: '当前角色不能查看客户评价' });
+      return;
+    }
     send(res, 200, { reviews: rows.map(reviewView) });
     return;
   }
@@ -359,13 +379,12 @@ async function handleApi(db, req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/intents') {
     const user = requireUser(db, req);
-    const rows = user.role === 'gp'
-      ? db.prepare(`SELECT intents.*, projects.name AS project_name FROM intents
-          JOIN projects ON projects.id = intents.project_id
-          WHERE intents.org_id = ? ORDER BY intents.created_at DESC`).all(user.org_id)
-      : db.prepare(`SELECT intents.*, projects.name AS project_name FROM intents
-          JOIN projects ON projects.id = intents.project_id
-          WHERE intents.user_id = ? ORDER BY intents.created_at DESC`).all(user.id);
+    const rows = rowsForActor(db, user, 'intents', `SELECT intents.*, projects.name AS project_name FROM intents
+      JOIN projects ON projects.id = intents.project_id`);
+    if (rows === null) {
+      send(res, 403, { error: '当前角色不能查看认购意向' });
+      return;
+    }
     send(res, 200, { intents: rows.map(intentView) });
     return;
   }
@@ -394,15 +413,13 @@ async function handleApi(db, req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/designs') {
     const user = requireUser(db, req);
-    const rows = user.role === 'gp'
-      ? db.prepare(`SELECT designs.*, users.name AS user_name, projects.name AS project_name
-          FROM designs JOIN users ON users.id = designs.user_id
-          JOIN projects ON projects.id = designs.project_id
-          WHERE designs.org_id = ? ORDER BY designs.created_at DESC`).all(user.org_id)
-      : db.prepare(`SELECT designs.*, users.name AS user_name, projects.name AS project_name
-          FROM designs JOIN users ON users.id = designs.user_id
-          JOIN projects ON projects.id = designs.project_id
-          WHERE designs.user_id = ? ORDER BY designs.created_at DESC`).all(user.id);
+    const rows = rowsForActor(db, user, 'designs', `SELECT designs.*, users.name AS user_name, projects.name AS project_name
+      FROM designs JOIN users ON users.id = designs.user_id
+      JOIN projects ON projects.id = designs.project_id`);
+    if (rows === null) {
+      send(res, 403, { error: '当前角色不能查看设计方案' });
+      return;
+    }
     send(res, 200, { designs: rows.map(designView) });
     return;
   }
@@ -425,17 +442,23 @@ async function handleApi(db, req, res, url) {
 
   if (method === 'GET' && url.pathname === '/api/viewings') {
     const user = requireUser(db, req);
-    const rows = user.role === 'gp'
-      ? db.prepare(`SELECT viewings.*, users.name AS user_name, projects.name AS project_name, listings.title AS listing_title
-          FROM viewings JOIN users ON users.id = viewings.user_id
-          JOIN projects ON projects.id = viewings.project_id
-          LEFT JOIN listings ON listings.id = viewings.listing_id
-          WHERE viewings.org_id = ? ORDER BY viewings.created_at DESC`).all(user.org_id)
-      : db.prepare(`SELECT viewings.*, users.name AS user_name, projects.name AS project_name, listings.title AS listing_title
-          FROM viewings JOIN users ON users.id = viewings.user_id
-          JOIN projects ON projects.id = viewings.project_id
-          LEFT JOIN listings ON listings.id = viewings.listing_id
-          WHERE viewings.user_id = ? ORDER BY viewings.created_at DESC`).all(user.id);
+    const sql = `SELECT viewings.*, users.name AS user_name, projects.name AS project_name, listings.title AS listing_title
+      FROM viewings JOIN users ON users.id = viewings.user_id
+      JOIN projects ON projects.id = viewings.project_id
+      LEFT JOIN listings ON listings.id = viewings.listing_id`;
+    let rows;
+    if (user.role === 'client') {
+      rows = db.prepare(sql + ' WHERE viewings.user_id = ? ORDER BY viewings.created_at DESC').all(user.id);
+    } else if (isAdmin(user) || user.role === 'reception') {
+      rows = db.prepare(sql + ' WHERE viewings.org_id = ? ORDER BY viewings.created_at DESC').all(user.org_id);
+    } else if (user.role === 'sales') {
+      const ids = assignedCustomerIds(db, user);
+      rows = db.prepare(sql + ' WHERE viewings.org_id = ? ORDER BY viewings.created_at DESC').all(user.org_id)
+        .filter((row) => ids.includes(row.user_id));
+    } else {
+      send(res, 403, { error: '当前角色不能查看带看' });
+      return;
+    }
     send(res, 200, { viewings: rows.map(viewingView) });
     return;
   }
@@ -476,12 +499,13 @@ async function handleApi(db, req, res, url) {
       send(res, 404, { error: '找不到这条带看' });
       return;
     }
-    if (user.role !== 'gp' && row.user_id !== user.id) {
-      send(res, 403, { error: '不能修改别人的带看' });
+    const canManage = isAdmin(user) || user.role === 'reception' || (user.role === 'sales' && canSeeCustomer(db, user, row.user_id));
+    if (!canManage && row.user_id !== user.id) {
+      send(res, 404, { error: '找不到这条带看' });
       return;
     }
     const body = await readBody(req);
-    const allowed = user.role === 'gp' ? ['待确认', '已确认', '已完成', '已取消'] : ['已取消'];
+    const allowed = canManage ? ['待确认', '已确认', '已完成', '已取消'] : ['已取消'];
     if (!allowed.includes(body.status)) {
       send(res, 400, { error: '不能改成这个状态' });
       return;
@@ -494,33 +518,44 @@ async function handleApi(db, req, res, url) {
   if (method === 'GET' && url.pathname === '/api/followups') {
     const user = requireUser(db, req);
     const target = url.searchParams.get('userId');
+    const base = `SELECT followups.*, users.name AS user_name, authors.name AS author_name
+      FROM followups JOIN users ON users.id = followups.user_id
+      JOIN users AS authors ON authors.id = followups.author_id`;
     let rows;
-    if (user.role === 'gp') {
+    if (user.role === 'client') {
+      rows = db.prepare(base + ' WHERE followups.user_id = ? ORDER BY followups.created_at DESC').all(user.id);
+    } else if (isAdmin(user)) {
       rows = target
-        ? db.prepare(`SELECT followups.*, users.name AS user_name, authors.name AS author_name
-            FROM followups JOIN users ON users.id = followups.user_id
-            JOIN users AS authors ON authors.id = followups.author_id
-            WHERE followups.org_id = ? AND followups.user_id = ? ORDER BY followups.created_at DESC`).all(user.org_id, target)
-        : db.prepare(`SELECT followups.*, users.name AS user_name, authors.name AS author_name
-            FROM followups JOIN users ON users.id = followups.user_id
-            JOIN users AS authors ON authors.id = followups.author_id
-            WHERE followups.org_id = ? ORDER BY followups.created_at DESC`).all(user.org_id);
+        ? db.prepare(base + ' WHERE followups.org_id = ? AND followups.user_id = ? ORDER BY followups.created_at DESC').all(user.org_id, target)
+        : db.prepare(base + ' WHERE followups.org_id = ? ORDER BY followups.created_at DESC').all(user.org_id);
+    } else if (user.role === 'sales') {
+      const ids = assignedCustomerIds(db, user);
+      rows = db.prepare(base + ' WHERE followups.org_id = ? ORDER BY followups.created_at DESC').all(user.org_id)
+        .filter((row) => ids.includes(row.user_id) && (!target || row.user_id === target));
+    } else if (user.role === 'reception') {
+      rows = db.prepare(base + ' WHERE followups.author_id = ? ORDER BY followups.created_at DESC').all(user.id);
     } else {
-      rows = db.prepare(`SELECT followups.*, users.name AS user_name, authors.name AS author_name
-        FROM followups JOIN users ON users.id = followups.user_id
-        JOIN users AS authors ON authors.id = followups.author_id
-        WHERE followups.user_id = ? ORDER BY followups.created_at DESC`).all(user.id);
+      send(res, 403, { error: '当前角色不能查看跟进' });
+      return;
     }
     send(res, 200, { followups: rows.map(followView) });
     return;
   }
 
   if (method === 'POST' && url.pathname === '/api/followups') {
-    const gp = requireGp(db, req);
+    const gp = requireUser(db, req);
+    if (gp.role === 'client' || gp.role === 'reception') {
+      send(res, 403, { error: '当前角色不能写客户跟进' });
+      return;
+    }
+    if (!isAdmin(gp) && gp.role !== 'sales') {
+      send(res, 403, { error: '当前角色不能写客户跟进' });
+      return;
+    }
     const body = await readBody(req);
     const client = db.prepare('SELECT * FROM users WHERE id = ? AND org_id = ? AND role = ?').get(body.userId, gp.org_id, 'client');
-    if (!client) {
-      send(res, 404, { error: '客户不在本案场' });
+    if (!client || !canSeeCustomer(db, gp, client.id)) {
+      send(res, 404, { error: '客户不在你的可见范围' });
       return;
     }
     if (body.projectId) requireProject(db, gp.org_id, body.projectId);
@@ -546,20 +581,301 @@ async function handleApi(db, req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/clients') {
-    const gp = requireGp(db, req);
-    const rows = db.prepare(`SELECT * FROM users WHERE org_id = ? AND role = 'client' ORDER BY name`).all(gp.org_id);
+    const actor = requireUser(db, req);
+    if (actor.role === 'reception' || actor.role === 'client') {
+      send(res, 403, { error: '当前角色不能查看客户名册' });
+      return;
+    }
+    let rows = db.prepare(`SELECT * FROM users WHERE org_id = ? AND role = 'client' ORDER BY name`).all(actor.org_id);
+    if (actor.role === 'sales') {
+      const ids = new Set(assignedCustomerIds(db, actor));
+      rows = rows.filter((row) => ids.has(row.id));
+    } else if (!isAdmin(actor)) {
+      send(res, 403, { error: '当前角色不能查看客户名册' });
+      return;
+    }
     send(res, 200, { clients: rows.map((row) => publicUser(db, row)) });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/team/members') {
+    const actor = requireUser(db, req);
+    if (!isTeam(actor)) {
+      send(res, 403, { error: '客户不能查看案场团队' });
+      return;
+    }
+    const rows = db.prepare(`SELECT * FROM users WHERE org_id = ? AND role IN ('admin', 'gp', 'sales', 'reception') ORDER BY name`).all(actor.org_id);
+    send(res, 200, {
+      members: rows.map((row) => isAdmin(actor) ? publicUser(db, row) : { id: row.id, name: row.name, role: row.role, avatar: row.avatar })
+    });
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/team/members') {
+    const admin = requireAdmin(db, req);
+    const body = await readBody(req);
+    const phone = String(body.phone || '');
+    const name = String(body.name || '').trim();
+    const role = String(body.role || '');
+    const password = String(body.password || '');
+    if (!/^1\d{10}$/.test(phone)) {
+      send(res, 400, { error: '请输入 11 位手机号' });
+      return;
+    }
+    if (!['admin', 'sales', 'reception'].includes(role)) {
+      send(res, 400, { error: '角色只能是管理员、销售或案场接待' });
+      return;
+    }
+    const problem = passwordError(password);
+    if (problem || !name) {
+      send(res, 400, { error: problem || '请填写姓名' });
+      return;
+    }
+    if (db.prepare('SELECT id FROM users WHERE phone = ?').get(phone)) {
+      send(res, 409, { error: '这个手机号已经有账号' });
+      return;
+    }
+    const user = createClient(db, admin.org_id, phone, name.slice(0, 20), 'staff', password, role);
+    send(res, 201, { user: publicUser(db, user) });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/leads') {
+    const actor = requireUser(db, req);
+    if (!isTeam(actor)) {
+      send(res, 403, { error: '客户不能查看线索' });
+      return;
+    }
+    const rows = db.prepare('SELECT * FROM leads WHERE org_id = ? ORDER BY updated_at DESC').all(actor.org_id)
+      .filter((lead) => canSeeLead(db, actor, lead));
+    send(res, 200, { leads: rows.map(leadView) });
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/leads') {
+    const actor = requireUser(db, req);
+    if (!isTeam(actor)) {
+      send(res, 403, { error: '客户不能建立线索' });
+      return;
+    }
+    const body = await readBody(req);
+    const name = String(body.name || '').trim();
+    const phone = String(body.phone || '');
+    if (!name || !/^1\d{10}$/.test(phone)) {
+      send(res, 400, { error: '请填写线索姓名和 11 位手机号' });
+      return;
+    }
+    if (body.projectId) requireProject(db, actor.org_id, body.projectId);
+    let customerId = body.customerId || null;
+    if (customerId && !canSeeCustomer(db, isAdmin(actor) ? actor : actor, customerId) && !isAdmin(actor)) {
+      send(res, 404, { error: '客户不在你的可见范围' });
+      return;
+    }
+    if (customerId) {
+      const customer = db.prepare(`SELECT id FROM users WHERE id = ? AND org_id = ? AND role = 'client'`).get(customerId, actor.org_id);
+      if (!customer) {
+        send(res, 404, { error: '客户不在本案场' });
+        return;
+      }
+    }
+    const externalRef = String(body.externalRef || '').trim();
+    if (externalRef) {
+      const existing = db.prepare('SELECT * FROM leads WHERE org_id = ? AND external_ref = ?').get(actor.org_id, externalRef);
+      if (existing) {
+        send(res, 200, { lead: leadView(existing), idempotent: true });
+        return;
+      }
+    }
+    let assigneeId = null;
+    let status = '新线索';
+    if (actor.role === 'sales') {
+      assigneeId = actor.id;
+      status = '跟进中';
+    } else if (isAdmin(actor) && body.assigneeId) {
+      const member = teamMember(db, actor.org_id, body.assigneeId);
+      if (!member) {
+        send(res, 404, { error: '负责人不在本案场' });
+        return;
+      }
+      assigneeId = member.id;
+      status = '跟进中';
+    }
+    const id = nid('ld');
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO leads
+      (id, org_id, name, phone, project_id, customer_id, source, status, assignee_id, created_by, external_ref, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      id, actor.org_id, name.slice(0, 20), phone, body.projectId || null, customerId,
+      String(body.source || '到访').slice(0, 20), status, assigneeId, actor.id, externalRef || null, now, now
+    );
+    send(res, 201, { lead: leadView(db.prepare('SELECT * FROM leads WHERE id = ?').get(id)) });
+    return;
+  }
+
+  if (method === 'PATCH' && parts[0] === 'api' && parts[1] === 'leads' && parts[2]) {
+    const actor = requireUser(db, req);
+    const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(parts[2]);
+    if (!lead || !canSeeLead(db, actor, lead)) {
+      send(res, 404, { error: '找不到这条线索' });
+      return;
+    }
+    const body = await readBody(req);
+    const statuses = ['新线索', '跟进中', '已成交'];
+    let status = lead.status;
+    let assigneeId = lead.assignee_id;
+    if (body.status) {
+      if (!statuses.includes(body.status)) {
+        send(res, 400, { error: '线索状态无效' });
+        return;
+      }
+      if (actor.role === 'reception') {
+        send(res, 403, { error: '案场接待不能改线索状态' });
+        return;
+      }
+      status = body.status;
+    }
+    if (body.assigneeId) {
+      if (!isAdmin(actor)) {
+        send(res, 403, { error: '只有管理员可以分配线索' });
+        return;
+      }
+      const member = teamMember(db, actor.org_id, body.assigneeId);
+      if (!member || member.role === 'reception') {
+        send(res, 404, { error: '负责人不在本案场' });
+        return;
+      }
+      assigneeId = member.id;
+      if (status === '新线索') status = '跟进中';
+    }
+    if (body.customerId) {
+      if (!isAdmin(actor) && actor.role !== 'sales') {
+        send(res, 403, { error: '当前角色不能关联客户' });
+        return;
+      }
+      const customer = db.prepare(`SELECT id FROM users WHERE id = ? AND org_id = ? AND role = 'client'`).get(body.customerId, actor.org_id);
+      if (!customer) {
+        send(res, 404, { error: '客户不在本案场' });
+        return;
+      }
+      db.prepare('UPDATE leads SET customer_id = ? WHERE id = ?').run(customer.id, lead.id);
+    }
+    db.prepare('UPDATE leads SET status = ?, assignee_id = ?, updated_at = ? WHERE id = ?').run(status, assigneeId, new Date().toISOString(), lead.id);
+    send(res, 200, { lead: leadView(db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id)) });
+    return;
+  }
+
+  if (method === 'GET' && url.pathname === '/api/notes') {
+    const actor = requireUser(db, req);
+    const targetType = url.searchParams.get('targetType');
+    const targetId = url.searchParams.get('targetId');
+    if (!assertNoteTarget(db, actor, targetType, targetId)) {
+      send(res, 404, { error: '找不到要查看的记录' });
+      return;
+    }
+    const rows = db.prepare(`SELECT notes.*, users.name AS author_name FROM notes
+      JOIN users ON users.id = notes.author_id
+      WHERE notes.org_id = ? AND notes.target_type = ? AND notes.target_id = ?
+      ORDER BY notes.created_at`).all(actor.org_id, targetType, targetId);
+    send(res, 200, { notes: rows.map(noteView) });
+    return;
+  }
+
+  if (method === 'POST' && url.pathname === '/api/notes') {
+    const actor = requireUser(db, req);
+    const body = await readBody(req);
+    const text = String(body.text || '').trim();
+    if (!text) {
+      send(res, 400, { error: '请填写备注' });
+      return;
+    }
+    if (!assertNoteTarget(db, actor, body.targetType, body.targetId)) {
+      send(res, 404, { error: '找不到要备注的记录' });
+      return;
+    }
+    const id = nid('nt');
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO notes (id, org_id, author_id, target_type, target_id, text, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, actor.org_id, actor.id, body.targetType, body.targetId, text.slice(0, 300), now);
+    const row = db.prepare(`SELECT notes.*, users.name AS author_name FROM notes
+      JOIN users ON users.id = notes.author_id WHERE notes.id = ?`).get(id);
+    send(res, 201, { note: noteView(row) });
     return;
   }
 
   send(res, 404, { error: '没有这个接口' });
 }
 
-function createClient(db, orgId, phone, name, tier) {
+function rowsForActor(db, user, table, selectSql) {
+  if (user.role === 'reception') return null;
+  if (user.role === 'client') {
+    return db.prepare(selectSql + ` WHERE ${table}.user_id = ? ORDER BY ${table}.created_at DESC`).all(user.id);
+  }
+  if (isAdmin(user)) {
+    return db.prepare(selectSql + ` WHERE ${table}.org_id = ? ORDER BY ${table}.created_at DESC`).all(user.org_id);
+  }
+  if (user.role === 'sales') {
+    const ids = new Set(assignedCustomerIds(db, user));
+    return db.prepare(selectSql + ` WHERE ${table}.org_id = ? ORDER BY ${table}.created_at DESC`).all(user.org_id)
+      .filter((row) => ids.has(row.user_id));
+  }
+  return null;
+}
+
+function teamMember(db, orgId, userId) {
+  return db.prepare(`SELECT * FROM users WHERE id = ? AND org_id = ? AND role IN ('admin', 'gp', 'sales', 'reception')`).get(userId, orgId) || null;
+}
+
+function leadView(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'),
+    projectId: row.project_id,
+    customerId: row.customer_id,
+    source: row.source,
+    status: row.status,
+    assigneeId: row.assignee_id,
+    createdBy: row.created_by,
+    externalRef: row.external_ref,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function noteView(row) {
+  return {
+    id: row.id,
+    author: row.author_name,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    text: row.text,
+    createdAt: row.created_at
+  };
+}
+
+function assertNoteTarget(db, actor, targetType, targetId) {
+  if (!isTeam(actor)) return false;
+  if (targetType === 'listing') {
+    const listing = db.prepare('SELECT id FROM listings WHERE id = ? AND org_id = ?').get(targetId, actor.org_id);
+    return !!listing;
+  }
+  if (targetType === 'lead') {
+    const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(targetId);
+    return canSeeLead(db, actor, lead);
+  }
+  if (targetType === 'customer') {
+    return canSeeCustomer(db, actor, targetId);
+  }
+  return false;
+}
+
+function createClient(db, orgId, phone, name, tier, password, role = 'client') {
   const id = nid('u');
   const now = new Date().toISOString();
-  db.prepare(`INSERT INTO users (id, org_id, phone, name, tier, role, avatar, points, created_at)
-    VALUES (?, ?, ?, ?, ?, 'client', ?, 50, ?)`).run(id, orgId, phone, name, tier, name.slice(0, 1), now);
+  db.prepare(`INSERT INTO users (id, org_id, phone, name, tier, role, avatar, points, password_hash, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 50, ?, ?)`).run(
+    id, orgId, phone, name, tier, role, name.slice(0, 1), hashPassword(password), now
+  );
   return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
 }
 

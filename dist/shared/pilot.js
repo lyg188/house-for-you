@@ -51,12 +51,9 @@
       });
     },
 
-    login: function (phone, code, extra) {
+    login: function (phone, password) {
       var self = this;
-      var body = extra && extra.method === 'wechat'
-        ? { method: 'wechat', name: extra.name }
-        : { phone: phone, code: code, name: extra && extra.name };
-      return self.request('api/auth/login', { method: 'POST', body: body }).then(function (data) {
+      return self.request('api/auth/login', { method: 'POST', body: { phone: phone, password: password } }).then(function (data) {
         self.token = data.token;
         self.user = data.user;
         self.online = true;

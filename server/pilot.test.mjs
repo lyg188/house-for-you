@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { openDatabase } from './db.mjs';
 import { createServer } from './index.mjs';
+import { DEMO_PASSWORDS } from './passwords.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -40,7 +41,7 @@ async function call(port, pathname, options = {}) {
 }
 
 async function login(port, phone) {
-  const res = await call(port, '/api/auth/login', { method: 'POST', body: { phone, code: '123456' } });
+  const res = await call(port, '/api/auth/login', { method: 'POST', body: { phone, password: DEMO_PASSWORDS[phone] } });
   assert.equal(res.status, 200, JSON.stringify(res.data));
   return res.data;
 }
@@ -66,15 +67,21 @@ test('health, manifest and service worker are served', async () => {
 test('customers and projects stay isolated', async () => {
   const app = await boot();
   try {
-    const bad = await call(app.port, '/api/auth/login', { method: 'POST', body: { phone: '13800001111', code: '12' } });
-    assert.equal(bad.status, 400);
+    const bad = await call(app.port, '/api/auth/login', { method: 'POST', body: { phone: '13800001111', password: '123456' } });
+    assert.equal(bad.status, 401);
+    const legacy = await call(app.port, '/api/auth/login', { method: 'POST', body: { phone: '13800001111', code: '123456' } });
+    assert.equal(legacy.status, 401);
+    const unknown = await call(app.port, '/api/auth/login', { method: 'POST', body: { phone: '13100000000', password: 'NoSuch-01' } });
+    assert.equal(unknown.status, 401);
+    const ghost = await call(app.port, '/api/demands', { token: 'not-a-token' });
+    assert.equal(ghost.status, 401);
 
     const chen = await login(app.port, '13800001111');
     const zhang = await login(app.port, '13900002222');
     const lin = await login(app.port, '13600006666');
     const gp = await login(app.port, '13800000000');
     assert.equal(chen.user.role, 'client');
-    assert.equal(gp.user.role, 'gp');
+    assert.equal(gp.user.role, 'admin');
     assert.equal(chen.user.orgId, 'hz');
     assert.equal(lin.user.orgId, 'nb');
 
@@ -174,9 +181,132 @@ test('customers and projects stay isolated', async () => {
     const zhangDesigns = await call(app.port, '/api/designs', { token: zhang.token });
     assert.deepEqual(zhangDesigns.data.designs, []);
 
+    const again = await login(app.port, '13800001111');
+    const meStill = await call(app.port, '/api/me', { token: chen.token });
+    assert.equal(meStill.status, 200);
     await call(app.port, '/api/auth/logout', { method: 'POST', token: chen.token });
     const me = await call(app.port, '/api/me', { token: chen.token });
     assert.equal(me.status, 401);
+    const otherSession = await call(app.port, '/api/me', { token: again.token });
+    assert.equal(otherSession.status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('team roles stay inside their site and assignment', async () => {
+  const app = await boot();
+  try {
+    const admin = await login(app.port, '13800000000');
+    const sales = await login(app.port, '13800000001');
+    const desk = await login(app.port, '13800000002');
+    const chen = await login(app.port, '13800001111');
+    const nb = await login(app.port, '13600000000');
+
+    const invite = await call(app.port, '/api/team/members', {
+      method: 'POST',
+      token: admin.token,
+      body: { phone: '13800000009', name: '赵销售', role: 'sales', password: 'Zhao-sales-09' }
+    });
+    assert.equal(invite.status, 201);
+    const invited = await call(app.port, '/api/auth/login', { method: 'POST', body: { phone: '13800000009', password: 'Zhao-sales-09' } });
+    assert.equal(invited.status, 200);
+    assert.equal(invited.data.user.role, 'sales');
+    const clientInvite = await call(app.port, '/api/team/members', {
+      method: 'POST',
+      token: chen.token,
+      body: { phone: '13800000008', name: '不该成功', role: 'sales', password: 'Nope-0008' }
+    });
+    assert.equal(clientInvite.status, 403);
+
+    const lead = await call(app.port, '/api/leads', {
+      method: 'POST',
+      token: desk.token,
+      body: { name: '到访客户', phone: '13700003333', source: '案场', projectId: 'p1' }
+    });
+    assert.equal(lead.status, 201);
+    assert.equal(lead.data.lead.status, '新线索');
+    const salesBefore = await call(app.port, '/api/leads', { token: sales.token });
+    assert.equal(salesBefore.data.leads.find((item) => item.id === lead.data.lead.id), undefined);
+
+    const assigned = await call(app.port, '/api/leads/' + lead.data.lead.id, {
+      method: 'PATCH',
+      token: admin.token,
+      body: { assigneeId: sales.user.id, customerId: chen.user.id, status: '跟进中' }
+    });
+    assert.equal(assigned.status, 200);
+    assert.equal(assigned.data.lead.status, '跟进中');
+    const salesAfter = await call(app.port, '/api/leads', { token: sales.token });
+    assert.equal(salesAfter.data.leads.length, 1);
+
+    await call(app.port, '/api/demands', { method: 'POST', token: chen.token, body: { text: '四房学区预算500万' } });
+    const salesDemands = await call(app.port, '/api/demands', { token: sales.token });
+    assert.equal(salesDemands.data.demands.length, 1);
+    const deskDemands = await call(app.port, '/api/demands', { token: desk.token });
+    assert.equal(deskDemands.status, 403);
+    const otherSales = await call(app.port, '/api/demands', { token: invited.data.token });
+    assert.deepEqual(otherSales.data.demands, []);
+
+    const closed = await call(app.port, '/api/leads/' + lead.data.lead.id, {
+      method: 'PATCH',
+      token: sales.token,
+      body: { status: '已成交' }
+    });
+    assert.equal(closed.data.lead.status, '已成交');
+    const deskStill = await call(app.port, '/api/leads', { token: desk.token });
+    assert.equal(deskStill.data.leads.find((item) => item.id === lead.data.lead.id), undefined);
+    const deskPatch = await call(app.port, '/api/leads/' + lead.data.lead.id, {
+      method: 'PATCH',
+      token: desk.token,
+      body: { status: '新线索' }
+    });
+    assert.equal(deskPatch.status, 404);
+
+    const note = await call(app.port, '/api/notes', {
+      method: 'POST',
+      token: sales.token,
+      body: { targetType: 'lead', targetId: lead.data.lead.id, text: '客户在意学区' }
+    });
+    assert.equal(note.status, 201);
+    const listingNote = await call(app.port, '/api/notes', {
+      method: 'POST',
+      token: desk.token,
+      body: { targetType: 'listing', targetId: 'l1', text: '样板间钥匙在前台' }
+    });
+    assert.equal(listingNote.status, 201);
+    const cross = await call(app.port, '/api/notes', {
+      method: 'POST',
+      token: nb.token,
+      body: { targetType: 'listing', targetId: 'l1', text: '不该写到杭州房源' }
+    });
+    assert.equal(cross.status, 404);
+    const nbLead = await call(app.port, '/api/leads', {
+      method: 'POST',
+      token: nb.token,
+      body: { name: '宁波客户', phone: '13600006666', projectId: 'p1' }
+    });
+    assert.equal(nbLead.status, 404);
+    const repeat = await call(app.port, '/api/leads', {
+      method: 'POST',
+      token: admin.token,
+      body: { name: '重复', phone: '13700003333', externalRef: 'crm-100', projectId: 'p1' }
+    });
+    const repeatAgain = await call(app.port, '/api/leads', {
+      method: 'POST',
+      token: admin.token,
+      body: { name: '重复', phone: '13700003333', externalRef: 'crm-100', projectId: 'p1' }
+    });
+    assert.equal(repeatAgain.data.idempotent, true);
+    assert.equal(repeatAgain.data.lead.id, repeat.data.lead.id);
+
+    const empty = await call(app.port, '/api/leads', { token: invited.data.token });
+    assert.deepEqual(empty.data.leads, []);
+    const badStatus = await call(app.port, '/api/leads/' + lead.data.lead.id, {
+      method: 'PATCH',
+      token: admin.token,
+      body: { status: '随便写' }
+    });
+    assert.equal(badStatus.status, 400);
   } finally {
     await app.close();
   }

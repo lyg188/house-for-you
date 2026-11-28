@@ -395,6 +395,7 @@ tr:hover td { background:#f7fafc; }
     <div class="nav-item" data-page="evaluation"><span class="nav-icon">⭐</span> 客户评价</div>
     <div class="nav-item" data-page="lp"><span class="nav-icon">👥</span> LP管理</div>
     <div class="nav-item" data-page="field"><span class="nav-icon">🏡</span> 案场作业</div>
+    <div class="nav-item" data-page="team"><span class="nav-icon">🤝</span> 团队协作</div>
     <div class="nav-item" data-page="collab"><span class="nav-icon">🖥️</span> 协同办公</div>
     <div class="nav-item" data-page="design"><span class="nav-icon">📐</span> 设计与工程</div>
     <div class="nav-item" data-page="ai"><span class="nav-icon">🤖</span> AI引擎</div>
@@ -519,7 +520,7 @@ const evaluations = [
 
 const pageTitles = {
   dashboard:'仪表盘', demand:'需求洞察', projects:'项目管理',
-  evaluation:'客户评价', lp:'LP管理', field:'案场作业', collab:'协同办公', design:'设计与工程',
+  evaluation:'客户评价', lp:'LP管理', field:'案场作业', team:'团队协作', collab:'协同办公', design:'设计与工程',
   ai:'AI引擎', members:'会员数据', settings:'设置'
 };
 
@@ -561,6 +562,7 @@ function renderPage(page) {
     case 'evaluation': c.innerHTML = renderEvaluation(); break;
     case 'lp': c.innerHTML = renderLP(); break;
     case 'field': c.innerHTML = renderField(); break;
+    case 'team': c.innerHTML = renderTeam(); break;
     case 'collab': c.innerHTML = renderCollab(); break;
     case 'design': c.innerHTML = renderDesign(); break;
     case 'ai': c.innerHTML = renderAI(); break;
@@ -2484,23 +2486,142 @@ function renderField() {
   return '<div id="fieldRoot"><div class="card">正在读取案场作业…</div></div>';
 }
 
+function renderTeam() {
+  return '<div id="teamRoot"><div class="card">正在读取团队…</div></div>';
+}
+
+async function fillTeam() {
+  const root = document.getElementById('teamRoot');
+  if (!root) return;
+  if (!window.Pilot || !Pilot.online) {
+    root.innerHTML = '<div class="card">团队协作需要本地试点服务。静态演示里请先运行 npm run dev。</div>';
+    return;
+  }
+  if (!Pilot.user || Pilot.user.role === 'client') {
+    root.innerHTML = gpNeededHtml();
+    return;
+  }
+  const [members, leads] = await Promise.all([
+    Pilot.request('api/team/members'),
+    Pilot.request('api/leads')
+  ]);
+  const admin = isPilotAdmin(Pilot.user);
+  const memberOptions = (members.members || []).filter((item) => item.role === 'sales' || item.role === 'admin')
+    .map((item) => `<option value="${item.id}">${escAdmin(item.name)} · ${escAdmin(item.role)}</option>`).join('');
+  root.innerHTML = `
+    <div class="card"><div class="card-title">${escAdmin(Pilot.user.orgName)} · ${escAdmin(Pilot.user.role)}</div>
+      ${(members.members || []).map((item) => `<div style="padding:6px 0;border-bottom:1px solid #f0f0f5;font-size:13px;">${escAdmin(item.name)} · ${escAdmin(item.role)} ${item.phoneMasked ? escAdmin(item.phoneMasked) : ''}</div>`).join('') || '<div>还没有团队成员</div>'}
+      ${admin ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;">
+        <input id="inviteName" placeholder="姓名" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
+        <input id="invitePhone" placeholder="手机号" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
+        <select id="inviteRole" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;"><option value="sales">销售</option><option value="reception">案场接待</option><option value="admin">管理员</option></select>
+        <input id="invitePassword" type="password" placeholder="初始密码" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
+        <button class="btn btn-primary btn-sm" onclick="inviteMember()">邀请成员</button>
+      </div>` : ''}
+    </div>
+    <div class="card"><div class="card-title">线索</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <input id="leadName" placeholder="客户姓名" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
+        <input id="leadPhone" placeholder="手机号" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;">
+        <button class="btn btn-outline btn-sm" onclick="createLead()">新建线索</button>
+      </div>
+      ${(leads.leads || []).map((item) => `<div style="padding:8px 0;border-bottom:1px solid #f0f0f5;font-size:13px;">
+        <b>${escAdmin(item.name)}</b> ${escAdmin(item.phone)} · ${escAdmin(item.status)}
+        ${admin ? `<select onchange="assignLead('${item.id}', this.value)">${memberOptions}</select>` : ''}
+        ${Pilot.user.role === 'sales' || admin ? `<button class="btn btn-outline btn-sm" onclick="setLeadStatus('${item.id}','跟进中')">跟进中</button><button class="btn btn-outline btn-sm" onclick="setLeadStatus('${item.id}','已成交')">已成交</button>` : ''}
+        <div id="notes-${item.id}"></div>
+        <input id="note-${item.id}" placeholder="给这条线索写备注" style="padding:6px;border:1px solid #e2e8f0;border-radius:8px;">
+        <button class="btn btn-outline btn-sm" onclick="addLeadNote('${item.id}')">备注</button>
+      </div>`).join('') || '<div style="color:#718096;">还没有你能看到的线索</div>'}
+    </div>`;
+  for (const item of leads.leads || []) loadLeadNotes(item.id);
+}
+
+async function inviteMember() {
+  try {
+    await Pilot.request('api/team/members', { method: 'POST', body: {
+      name: document.getElementById('inviteName').value.trim(),
+      phone: document.getElementById('invitePhone').value.trim(),
+      role: document.getElementById('inviteRole').value,
+      password: document.getElementById('invitePassword').value
+    }});
+    showToast('已邀请成员', 'success');
+    renderPage('team');
+  } catch (err) { showToast(err.message, 'error'); }
+}
+
+async function createLead() {
+  try {
+    await Pilot.request('api/leads', { method: 'POST', body: {
+      name: document.getElementById('leadName').value.trim(),
+      phone: document.getElementById('leadPhone').value.trim(),
+      source: '案场'
+    }});
+    showToast('线索已建立', 'success');
+    renderPage('team');
+  } catch (err) { showToast(err.message, 'error'); }
+}
+
+async function assignLead(id, assigneeId) {
+  if (!assigneeId) return;
+  try {
+    await Pilot.request('api/leads/' + id, { method: 'PATCH', body: { assigneeId } });
+    showToast('已分配', 'success');
+    renderPage('team');
+  } catch (err) { showToast(err.message, 'error'); }
+}
+
+async function setLeadStatus(id, status) {
+  try {
+    await Pilot.request('api/leads/' + id, { method: 'PATCH', body: { status } });
+    showToast('状态已更新', 'success');
+    renderPage('team');
+  } catch (err) { showToast(err.message, 'error'); }
+}
+
+async function addLeadNote(id) {
+  const input = document.getElementById('note-' + id);
+  try {
+    await Pilot.request('api/notes', { method: 'POST', body: { targetType: 'lead', targetId: id, text: input.value } });
+    input.value = '';
+    loadLeadNotes(id);
+  } catch (err) { showToast(err.message, 'error'); }
+}
+
+async function loadLeadNotes(id) {
+  const box = document.getElementById('notes-' + id);
+  if (!box) return;
+  try {
+    const data = await Pilot.request('api/notes?targetType=lead&targetId=' + encodeURIComponent(id));
+    box.innerHTML = (data.notes || []).map((note) => `<div style="font-size:12px;color:#4a5568;margin-top:4px;">${escAdmin(note.author)}：${escAdmin(note.text)}</div>`).join('');
+  } catch (err) {
+    box.textContent = '';
+  }
+}
+
 function escAdmin(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
 function gpNeededHtml() {
   return `<div class="card"><div class="card-title">用 GP 账号连接本案场</div>
-    <p style="font-size:13px;color:#718096;margin-bottom:8px;">杭州试点 13800000000，宁波试点 13600000000，验证码任意 6 位。客户之间的需求、评价、认购、方案和带看互不可见。</p>
-    <input id="gpPhone" placeholder="GP 手机号" style="padding:8px;margin:0 8px 8px 0;border:1px solid #e2e8f0;border-radius:8px;">
-    <input id="gpCode" placeholder="6位验证码" style="padding:8px;margin:0 8px 8px 0;border:1px solid #e2e8f0;border-radius:8px;">
-    <button class="btn btn-primary btn-sm" onclick="gpLogin()">登录</button></div>`;
+    <p style="font-size:13px;color:#718096;margin-bottom:8px;">杭州管理员 13800000000 / Zhou-gp-hz。宁波管理员 13600000000 / Chen-gp-nb。销售 13800000001 / Sales-hz-01。接待 13800000002 / Desk-hz-02。</p>
+    <input id="gpPhone" placeholder="手机号" style="padding:8px;margin:0 8px 8px 0;border:1px solid #e2e8f0;border-radius:8px;">
+    <input id="gpPassword" type="password" placeholder="密码" style="padding:8px;margin:0 8px 8px 0;border:1px solid #e2e8f0;border-radius:8px;">
+    <button class="btn btn-primary btn-sm" id="gpLoginBtn" onclick="gpLogin()">登录</button></div>`;
+}
+
+function isPilotAdmin(user) {
+  return !!(user && (user.role === 'admin' || user.role === 'gp'));
 }
 
 async function gpLogin() {
+  const button = document.getElementById('gpLoginBtn');
+  if (button) button.disabled = true;
   try {
-    const user = await Pilot.login(document.getElementById('gpPhone').value.trim(), document.getElementById('gpCode').value.trim());
-    if (user.role !== 'gp') {
-      showToast('这是客户账号，看不到其他客户的数据', 'error');
+    const user = await Pilot.login(document.getElementById('gpPhone').value.trim(), document.getElementById('gpPassword').value);
+    if (user.role === 'client') {
+      showToast('这是客户账号，请换案场团队账号', 'error');
       await Pilot.logout();
       return;
     }
@@ -2508,6 +2629,8 @@ async function gpLogin() {
     renderPage(document.querySelector('.nav-item.active')?.dataset.page || 'field');
   } catch (err) {
     showToast(err.message, 'error');
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
@@ -2519,17 +2642,18 @@ async function hydrateAdminLive(page) {
   if (chip) {
     chip.textContent = !Pilot.online
       ? '静态演示'
-      : (Pilot.user && Pilot.user.role === 'gp' ? Pilot.user.orgName : '试点服务 · 待 GP 登录');
+      : (Pilot.user && Pilot.user.role !== 'client' ? Pilot.user.orgName + ' · ' + Pilot.user.role : '试点服务 · 待团队登录');
   }
   if (!Pilot.online) {
     if (page === 'field') fillFieldOffline();
     return;
   }
-  const gp = Pilot.user && Pilot.user.role === 'gp';
+  const gp = isPilotAdmin(Pilot.user);
   if (page === 'demand') await fillLiveDemands(gp);
   if (page === 'evaluation') await fillLiveReviews(gp);
   if (page === 'lp') await fillLiveIntents(gp);
   if (page === 'field') await fillFieldOnline(gp);
+  if (page === 'team') await fillTeam();
   } catch (err) {
     if (typeof showToast === 'function') showToast(err.message || '读取试点服务失败', 'error');
   }
@@ -2581,7 +2705,7 @@ function fillFieldOffline() {
 async function fillFieldOnline(gp) {
   const root = document.getElementById('fieldRoot');
   if (!root) return;
-  if (!gp) { root.innerHTML = gpNeededHtml(); return; }
+  if (!Pilot.user || Pilot.user.role === 'client') { root.innerHTML = gpNeededHtml(); return; }
   const [listings, viewings, followups, projects] = await Promise.all([
     Pilot.request('api/listings'),
     Pilot.request('api/viewings'),
@@ -2589,19 +2713,25 @@ async function fillFieldOnline(gp) {
     Pilot.request('api/projects')
   ]);
   window._fieldProjects = projects.projects || [];
-  const clients = await Pilot.request('api/clients');
-  window._fieldClients = clients.clients || [];
-  root.innerHTML = fieldMarkup(listings.listings || [], viewings.viewings || [], followups.followups || [], true);
+  window._fieldClients = [];
+  if (gp || Pilot.user.role === 'sales') {
+    window._fieldClients = (await Pilot.request('api/clients')).clients || [];
+  }
+  root.innerHTML = fieldMarkup(listings.listings || [], viewings.viewings || [], followups.followups || [], true, {
+    listing: gp,
+    follow: gp || Pilot.user.role === 'sales'
+  });
 }
 
-function fieldMarkup(listings, viewings, followups, online) {
-  return `<div class="card"><div class="card-title">在售房源 ${online ? '<button class="btn btn-primary btn-sm" onclick="openNewListing()">新增房源</button>' : ''}</div>
+function fieldMarkup(listings, viewings, followups, online, powers) {
+  powers = powers || { listing: false, follow: false };
+  return `<div class="card"><div class="card-title">在售房源 ${powers.listing ? '<button class="btn btn-primary btn-sm" onclick="openNewListing()">新增房源</button>' : ''}</div>
       ${listings.map((item) => `<div style="padding:8px 0;border-bottom:1px solid #f0f0f5;font-size:13px;"><b>${escAdmin(item.title)}</b> · ${escAdmin(item.layout)} · ${escAdmin(item.area)}㎡ · ${escAdmin(item.priceWan)}万 · ${escAdmin(item.status)}</div>`).join('') || '<div style="color:#718096;">暂无房源</div>'}
     </div>
     <div class="card"><div class="card-title">带看预约</div>
       ${viewings.map((item) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #f0f0f5;font-size:13px;"><span><b>${escAdmin(item.user || '客户')}</b> ${escAdmin(item.listingTitle || item.listingId || '')}<br>${escAdmin(item.slot)} · ${escAdmin(item.note || '')}</span><span>${escAdmin(item.status)}${item.status === '待确认' && item.id ? ` <button class="btn btn-outline btn-sm" onclick="confirmViewing('${item.id}')">确认</button>` : ''}</span></div>`).join('') || '<div style="color:#718096;">还没有带看预约</div>'}
     </div>
-    <div class="card"><div class="card-title">跟进记录 ${online ? '<button class="btn btn-outline btn-sm" onclick="openNewFollow()">写跟进</button>' : '<button class="btn btn-outline btn-sm" onclick="openLocalFollow()">写跟进</button>'}</div>
+    <div class="card"><div class="card-title">跟进记录 ${online ? (powers.follow ? '<button class="btn btn-outline btn-sm" onclick="openNewFollow()">写跟进</button>' : '') : '<button class="btn btn-outline btn-sm" onclick="openLocalFollow()">写跟进</button>'}</div>
       ${followups.map((item) => `<div style="padding:8px 0;border-bottom:1px solid #f0f0f5;font-size:13px;"><b>${escAdmin(item.kind || '跟进')}</b> ${escAdmin(item.user || '')} · ${escAdmin(item.text)}</div>`).join('') || '<div style="color:#718096;">还没有跟进</div>'}
       <div style="font-size:12px;color:#a0aec0;margin-top:8px;">${online ? '只显示本案场。换宁波 GP 账号看不到杭州客户。' : '静态演示写在本机，和客户端共用这一台浏览器。'}</div>
     </div>`;

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { DEMO_PASSWORDS, hashPassword } from './passwords.mjs';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS orgs (
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL,
   avatar TEXT NOT NULL,
   points INTEGER NOT NULL DEFAULT 0,
+  password_hash TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -106,6 +108,31 @@ CREATE TABLE IF NOT EXISTS followups (
   text TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS leads (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  project_id TEXT,
+  customer_id TEXT,
+  source TEXT NOT NULL,
+  status TEXT NOT NULL,
+  assignee_id TEXT,
+  created_by TEXT NOT NULL,
+  external_ref TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS leads_org_ext ON leads(org_id, external_ref) WHERE external_ref IS NOT NULL;
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY,
+  org_id TEXT NOT NULL,
+  author_id TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
 `;
 
 export function openDatabase(file) {
@@ -113,9 +140,27 @@ export function openDatabase(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(SCHEMA);
+  ensureColumn(db, 'users', 'password_hash', "TEXT NOT NULL DEFAULT ''");
   const row = db.prepare('SELECT COUNT(*) AS n FROM orgs').get();
   if (!row.n) seed(db);
+  backfillAccounts(db);
   return db;
+}
+
+function ensureColumn(db, table, column, ddl) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((col) => col.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+  }
+}
+
+function backfillAccounts(db) {
+  db.prepare("UPDATE users SET role = 'admin' WHERE role = 'gp'").run();
+  const update = db.prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+  for (const [phone, password] of Object.entries(DEMO_PASSWORDS)) {
+    const user = db.prepare('SELECT id, password_hash FROM users WHERE phone = ?').get(phone);
+    if (user && !user.password_hash) update.run(hashPassword(password), user.id);
+  }
 }
 
 function seed(db) {
@@ -125,14 +170,19 @@ function seed(db) {
   insertOrg.run('nb', '房找人·宁波试点案场');
 
   const insertUser = db.prepare(`INSERT INTO users
-    (id, org_id, phone, name, tier, role, avatar, points, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  insertUser.run('u-chen', 'hz', '13800001111', '陈建国', 'lp_partner', 'client', '陈', 8620, now);
-  insertUser.run('u-zhang', 'hz', '13900002222', '张丽华', 'gold', 'client', '张', 3250, now);
-  insertUser.run('u-wang', 'hz', '13700003333', '王磊', 'silver', 'client', '王', 1200, now);
-  insertUser.run('u-zhou', 'hz', '13800000000', '周志远', 'gp', 'gp', '周', 0, now);
-  insertUser.run('u-lin', 'nb', '13600006666', '林晓', 'gold', 'client', '林', 640, now);
-  insertUser.run('u-nb-gp', 'nb', '13600000000', '陈敏', 'gp', 'gp', '陈', 0, now);
+    (id, org_id, phone, name, tier, role, avatar, points, password_hash, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const add = (id, org, phone, name, tier, role, avatar, points) => {
+    insertUser.run(id, org, phone, name, tier, role, avatar, points, hashPassword(DEMO_PASSWORDS[phone]), now);
+  };
+  add('u-chen', 'hz', '13800001111', '陈建国', 'lp_partner', 'client', '陈', 8620);
+  add('u-zhang', 'hz', '13900002222', '张丽华', 'gold', 'client', '张', 3250);
+  add('u-wang', 'hz', '13700003333', '王磊', 'silver', 'client', '王', 1200);
+  add('u-zhou', 'hz', '13800000000', '周志远', 'admin', 'admin', '周', 0);
+  add('u-sales', 'hz', '13800000001', '李明', 'staff', 'sales', '李', 0);
+  add('u-desk', 'hz', '13800000002', '王芳', 'staff', 'reception', '王', 0);
+  add('u-lin', 'nb', '13600006666', '林晓', 'gold', 'client', '林', 640);
+  add('u-nb-gp', 'nb', '13600000000', '陈敏', 'admin', 'admin', '陈', 0);
 
   const insertProject = db.prepare(`INSERT INTO projects
     (id, org_id, name, location, stage, min_invest, unit_price, area_range, csi, description, icon)

@@ -11,7 +11,8 @@
     "sync-dist": "node scripts/sync-dist.mjs",
     "check": "node scripts/check-demo.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test server/pilot.test.mjs",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "regress": "node scripts/regress.mjs"
   },
   "engines": {
     "node": ">=22"
