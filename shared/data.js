@@ -1,4 +1,4 @@
-// 模拟数据 - 涵盖APP和管理网站所需的所有数据
+// 参考数据草稿。运行中的页面把数据写在 index/app/admin.html 里，并不加载本文件。
 // 真实在售项目引用 + LP招募项目保留
 
 export const currentUser = {

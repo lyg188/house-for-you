@@ -1,24 +1,17 @@
 {
   "name": "house-for-you",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "type": "module",
+  "description": "房找人 — 你参与创造的理想家。纯静态演示，可用 GitHub Pages 直接托管。",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev": "node scripts/serve.mjs",
+    "start": "node scripts/serve.mjs",
+    "preview": "node scripts/serve.mjs",
+    "sync-dist": "node scripts/sync-dist.mjs",
+    "check": "node scripts/check-demo.mjs",
+    "e2e": "node scripts/e2e.mjs"
   },
-  "dependencies": {
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-router-dom": "^6.20.0",
-    "recharts": "^2.10.0"
-  },
-  "devDependencies": {
-    "@vitejs/plugin-react": "^4.2.0",
-    "autoprefixer": "^10.4.16",
-    "postcss": "^8.4.32",
-    "tailwindcss": "^3.4.0",
-    "vite": "^5.0.0"
+  "engines": {
+    "node": ">=18"
   }
 }

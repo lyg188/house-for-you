@@ -282,6 +282,9 @@ body {
   background: #fff;
   color: var(--text-primary);
 }
+.hot-tag:hover { border-color: var(--brand-blue); color: var(--brand-blue); }
+.preview-model { font-size: 48px; display: inline-block; transition: transform 0.45s ease; }
+.post-actions span { cursor: pointer; }
 
 /* 横向滚动 */
 .scroll-h {
@@ -878,17 +881,17 @@ function renderDiscover() {
     html += '<div class="carousel-subtitle">' + v.subtitle + '</div>';
     html += '<div class="carousel-tags">' + v.tags.map(t => '<span>' + t + '</span>').join('') + '</div>';
     html += '<div class="carousel-price">' + v.price + '</div>';
-    html += '<div class="play-btn">▶</div>';
+    html += '<div class="play-btn" onclick="event.stopPropagation();playPromo(' + i + ')">▶</div>';
     html += '</div>';
   });
   html += '<div class="carousel-dots">';
   videoCarousel.forEach((_, i) => {
-    html += '<div class="carousel-dot' + (i === 0 ? ' active' : '') + '" data-idx="' + i + '"></div>';
+    html += '<div class="carousel-dot' + (i === 0 ? ' active' : '') + '" data-idx="' + i + '" onclick="jumpCarousel(' + i + ')"></div>';
   });
   html += '</div></div>';
 
   // 品牌区
-  html += '<div class="brand-hero"><h1>🏠 房找人</h1><p>你参与创造的理想家 · 客户即投资人</p></div>';
+  html += '<div class="brand-hero"><h1>🏠 房找人</h1><p>你参与创造的理想家 · 客户即投资人</p><a href="index.html" style="color:rgba(255,255,255,.85);font-size:12px;">返回门户</a></div>';
 
   // 未登录引导条
   if (!isLoggedIn) {
@@ -918,17 +921,17 @@ function renderDiscover() {
 
   // 热门需求标签
   html += '<div class="hot-tags">';
-  html += '<div class="hot-tag">🏙️ TOD地铁房</div>';
-  html += '<div class="hot-tag">🏡 低密改善</div>';
-  html += '<div class="hot-tag">🌊 一线江景</div>';
-  html += '<div class="hot-tag">🎓 学区刚需</div>';
+  html += '<div class="hot-tag" onclick="openTagMatch(\'TOD地铁房\')">🏙️ TOD地铁房</div>';
+  html += '<div class="hot-tag" onclick="openTagMatch(\'低密改善\')">🏡 低密改善</div>';
+  html += '<div class="hot-tag" onclick="openTagMatch(\'一线江景\')">🌊 一线江景</div>';
+  html += '<div class="hot-tag" onclick="openTagMatch(\'学区刚需\')">🎓 学区刚需</div>';
   html += '</div>';
 
   // 横向滚动楼盘
   html += '<div class="section-title"><span class="icon">🏠</span>杭州热门在售楼盘</div>';
   html += '<div class="scroll-h">';
   realProjects.forEach(p => {
-    html += '<div class="scroll-card" onclick="window.open(\'' + p.link + '\',\'_blank\')" style="cursor:pointer">';
+    html += '<div class="scroll-card" onclick="openProjectDetail(\'real-' + p.name + '\')" style="cursor:pointer">';
     html += '<div class="scroll-card-img" style="background:linear-gradient(135deg,#667eea,#764ba2)">' + p.icon;
     html += '<span class="scroll-card-status">' + p.status + '</span></div>';
     html += '<div class="scroll-card-body"><h4>' + p.name + '</h4><div class="loc">📍 ' + p.location + '</div>';
@@ -1111,7 +1114,7 @@ function openProjectDetail(id) {
     html += '<div class="card"><div class="section-title"><span class="icon">🏠</span>更多在售项目</div>';
     html += '<div class="scroll-h">';
     realProjects.filter(r => r.name !== p.name).slice(0, 4).forEach(r => {
-      html += '<div class="scroll-card" onclick="window.open(\'' + r.link + '\',\'_blank\')" style="cursor:pointer">';
+      html += '<div class="scroll-card" onclick="openProjectDetail(\'real-' + r.name + '\')" style="cursor:pointer">';
       html += '<div class="scroll-card-img" style="background:linear-gradient(135deg,#667eea,#764ba2)">' + r.icon + '<span class="scroll-card-status">' + r.status + '</span></div>';
       html += '<div class="scroll-card-body"><h4>' + r.name + '</h4><div class="loc">📍 ' + r.location + '</div><div class="price">' + r.price + '</div></div></div>';
     });
@@ -1140,7 +1143,7 @@ function openProjectDetail(id) {
     html += '<div style="font-size:40px;margin-bottom:8px">📹</div>';
     html += '<div style="font-size:14px;font-weight:600;margin-bottom:4px">工地实况直播</div>';
     html += '<div style="font-size:12px;color:#718096;margin-bottom:10px">实时查看建造进度</div>';
-    html += '<button class="btn btn-outline btn-sm" onclick="showAppToast(\'正在连接工地直播...\')">▶ 观看直播</button></div>';
+    html += '<button class="btn btn-outline btn-sm" onclick="openLive(\'' + p.id + '\')">▶ 观看直播</button></div>';
 
     // CSI评分
     if (p.csi) {
@@ -1156,7 +1159,7 @@ function openProjectDetail(id) {
     html += '<div class="card"><div class="section-title"><span class="icon">🏠</span>周边热门在售</div>';
     html += '<div class="scroll-h">';
     realProjects.slice(0, 4).forEach(r => {
-      html += '<div class="scroll-card" onclick="window.open(\'' + r.link + '\',\'_blank\')" style="cursor:pointer">';
+      html += '<div class="scroll-card" onclick="openProjectDetail(\'real-' + r.name + '\')" style="cursor:pointer">';
       html += '<div class="scroll-card-img" style="background:linear-gradient(135deg,#667eea,#764ba2)">' + r.icon + '<span class="scroll-card-status">' + r.status + '</span></div>';
       html += '<div class="scroll-card-body"><h4>' + r.name + '</h4><div class="loc">📍 ' + r.location + '</div><div class="price">' + r.price + '</div></div></div>';
     });
@@ -1166,7 +1169,8 @@ function openProjectDetail(id) {
     html += '<div class="card" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);margin-top:12px;text-align:center">';
     html += '<div style="font-size:16px;font-weight:700;margin-bottom:6px">💰 成为项目投资合伙人</div>';
     html += '<div style="font-size:13px;color:#718096;margin-bottom:10px">最低 ' + (p.minInvest/10000) + '万起投 · 享购房折扣+利润分红</div>';
-    html += '<button class="btn btn-orange" onclick="showAppToast(\'投资顾问将在24小时内联系您\')">立即了解 →</button></div>';
+    html += '<button class="btn btn-orange" onclick="openInvestIntent(\'' + p.id + '\')">立即了解 →</button>';
+    html += '<button class="btn btn-outline btn-sm" style="margin-left:8px" onclick="openStageReview(\'' + p.id + '\')">评价本阶段</button></div>';
   }
 
   html += '</div>';
@@ -1202,6 +1206,7 @@ function renderCocreate() {
 
   html += '</div>';
   page.innerHTML = html;
+  if (currentSubTab === 'modules') applyPreview();
 }
 
 function renderCocreateModules() {
@@ -1214,12 +1219,13 @@ function renderCocreateModules() {
 
   // 3D预览区
   html += '<div class="card" style="text-align:center;padding:24px">';
-  html += '<div style="font-size:48px;margin-bottom:8px">🏘️</div>';
+  html += '<div class="preview-model" id="previewModel">🏘️</div>';
   html += '<div style="font-size:14px;font-weight:600">3D户型预览</div>';
-  html += '<div style="font-size:12px;color:#718096;margin-top:4px">实时预览您的定制方案</div>';
-  html += '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px">';
-  html += '<button class="btn btn-outline btn-sm" onclick="showAppToast(\'3D模型已旋转\')">🔄 旋转</button>';
-  html += '<button class="btn btn-outline btn-sm" onclick="showAppToast(\'3D模型已放大\')">🔍 放大</button>';
+  html += '<div style="font-size:12px;color:#718096;margin-top:4px" id="previewCaption">翡翠湾花园 · 当前方案</div>';
+  html += '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap">';
+  html += '<button class="btn btn-outline btn-sm" onclick="rotatePreview()">🔄 旋转</button>';
+  html += '<button class="btn btn-outline btn-sm" onclick="zoomPreview()">🔍 放大</button>';
+  html += '<button class="btn btn-primary btn-sm" onclick="saveCurrentDesign()">保存方案</button>';
   html += '</div></div>';
 
   // 模块选择器
@@ -1250,7 +1256,41 @@ function renderCocreateModules() {
 
 function selectModule(name, opt) {
   selectedModules[name] = opt;
+  logBrowseEvent('module_select', { name, opt });
   renderCocreate();
+}
+
+let previewAngle = 0;
+let previewScale = 1;
+function rotatePreview() {
+  previewAngle = (previewAngle + 45) % 360;
+  applyPreview();
+  showAppToast('已旋转至 ' + previewAngle + '°');
+}
+function zoomPreview() {
+  previewScale = previewScale >= 1.35 ? 1 : +(previewScale + 0.15).toFixed(2);
+  applyPreview();
+  showAppToast(previewScale === 1 ? '已恢复原始比例' : '已放大至 ' + previewScale + ' 倍');
+}
+function applyPreview() {
+  const el = document.getElementById('previewModel');
+  if (el) el.style.transform = 'rotate(' + previewAngle + 'deg) scale(' + previewScale + ')';
+  const cap = document.getElementById('previewCaption');
+  if (cap) {
+    const bits = Object.keys(selectedModules).map(k => selectedModules[k]);
+    cap.textContent = '翡翠湾花园 · ' + (bits.join(' / ') || '当前方案');
+  }
+}
+function saveCurrentDesign() {
+  const designs = readJson('hf_designs', []);
+  designs.unshift({
+    project: '翡翠湾花园',
+    modules: Object.assign({}, selectedModules),
+    savedAt: new Date().toISOString()
+  });
+  writeJson('hf_designs', designs.slice(0, 8));
+  logBrowseEvent('module_select', { action: 'save' });
+  showAppToast('方案已保存，可在「我的 → 我的设计方案」查看');
 }
 
 function renderCocreateVotes() {
@@ -1276,29 +1316,32 @@ function renderCocreateVotes() {
   return html;
 }
 
-function voteOption(idx, name) {
-  selectedVotes[idx] = name;
-  renderCocreate();
-}
+let communityPosts = [
+  { user:'刘先生', avatar:'#667eea', content:'翡翠湾花园的外立面方案大家怎么看？玻璃幕墙虽然好看但维护成本是不是很高？', likes:23, replies:['维护可以做在物业费里，玻璃幕墙的通透感更适合江景。'], liked:false },
+  { user:'陈女士', avatar:'#f093fb', content:'分享一下我去工地实拍的图片，进度比预期快了不少！', likes:45, replies:['主体封顶节点和直播对得上。'], liked:false },
+  { user:'赵先生', avatar:'#4facfe', content:'关于智能家居方案，强烈建议加入全屋净水系统，这个非常实用', likes:18, replies:[], liked:false },
+];
 
 function renderCocreateCommunity() {
-  const posts = [
-    { user:'刘先生', avatar:'#667eea', content:'翡翠湾花园的外立面方案大家怎么看？玻璃幕墙虽然好看但维护成本是不是很高？', likes:23, replies:8 },
-    { user:'陈女士', avatar:'#f093fb', content:'分享一下我去工地实拍的图片，进度比预期快了不少！', likes:45, replies:15 },
-    { user:'赵先生', avatar:'#4facfe', content:'关于智能家居方案，强烈建议加入全屋净水系统，这个非常实用', likes:18, replies:6 },
-  ];
   let html = '';
   html += '<div class="input-area">';
   html += '<input type="text" id="communityInput" placeholder="分享你的想法...">';
   html += '<button class="btn btn-primary btn-sm" onclick="postCommunityMsg()">发布</button>';
   html += '</div>';
 
-  posts.forEach(p => {
+  communityPosts.forEach((p, i) => {
     html += '<div class="post-card"><div class="post-header">';
     html += '<div class="post-avatar" style="background:' + p.avatar + ';color:#fff">' + p.user[0] + '</div>';
     html += '<div style="font-weight:600;font-size:13px">' + p.user + '</div></div>';
     html += '<div class="post-content">' + p.content + '</div>';
-    html += '<div class="post-actions"><span>👍 ' + p.likes + '</span><span>💬 ' + p.replies + ' 回复</span><span>📤 分享</span></div></div>';
+    html += '<div class="post-actions">';
+    html += '<span onclick="likePost(' + i + ')">' + (p.liked ? '❤️' : '👍') + ' ' + p.likes + '</span>';
+    html += '<span onclick="replyPost(' + i + ')">💬 ' + p.replies.length + ' 回复</span>';
+    html += '<span onclick="sharePost(' + i + ')">📤 分享</span></div>';
+    if (p.replies.length) {
+      p.replies.forEach(r => { html += '<div style="font-size:12px;color:#4a5568;background:#f7fafc;border-radius:8px;padding:8px 10px;margin-top:6px;">' + r + '</div>'; });
+    }
+    html += '</div>';
   });
 
   return html;
@@ -1362,7 +1405,7 @@ function renderInvest() {
     html += '<div class="card" style="background:linear-gradient(135deg,#f0fff4,#e6fffa);text-align:center;margin-top:12px">';
     html += '<div style="font-size:16px;font-weight:700;margin-bottom:4px">🔔 新项目招募中</div>';
     html += '<div style="font-size:13px;color:#718096;margin-bottom:10px">星耀城 · 钱江世纪城 · 30万起投</div>';
-    html += '<button class="btn btn-green" onclick="showAppToast(\'已跳转到项目详情\')">查看详情 →</button></div>';
+    html += '<button class="btn btn-green" onclick="openProjectDetail(\'p3\')">查看详情 →</button></div>';
 
   } else if (investSubTab === 'projects') {
     myInvestments.forEach(inv => {
@@ -1563,6 +1606,352 @@ function savePreferences() {
   renderMe();
 }
 
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) { return fallback; }
+}
+function writeJson(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+function showSheet(title, bodyHtml) {
+  const old = document.getElementById('appSheet');
+  if (old) old.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'appSheet';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:10000;display:flex;align-items:flex-end;justify-content:center;';
+  overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+  const box = document.createElement('div');
+  box.style.cssText = 'background:#fff;width:100%;max-width:430px;border-radius:20px 20px 0 0;padding:20px 18px 28px;max-height:86vh;overflow-y:auto;';
+  box.onclick = function(e) { e.stopPropagation(); };
+  box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><h3 style="font-size:17px;font-weight:700;">' + title + '</h3><span style="font-size:22px;cursor:pointer;color:#a0aec0;" onclick="document.getElementById(\'appSheet\').remove()">✕</span></div>' + bodyHtml;
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+
+function playPromo(index) {
+  const v = videoCarousel[index];
+  if (!v) return;
+  showSheet(v.title, ''
+    + '<div style="height:160px;border-radius:14px;background:' + v.posterColor + ';display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;margin-bottom:12px;">'
+    + '<div style="font-size:42px">' + v.icon + '</div>'
+    + '<div style="font-size:13px;opacity:.9;margin-top:6px;">宣传片 · 本地演示（无外部视频）</div></div>'
+    + '<div style="font-size:14px;font-weight:600;margin-bottom:6px;">' + v.subtitle + '</div>'
+    + '<div style="font-size:13px;color:#718096;line-height:1.6;margin-bottom:12px;">参考价 ' + v.price + '。片源不依赖外网，进度条仅用于演示播放。</div>'
+    + '<div style="height:6px;background:#edf2f7;border-radius:4px;overflow:hidden;"><div id="promoBar" style="height:100%;width:0;background:#ed8936;"></div></div>'
+    + '<div id="promoTime" style="font-size:12px;color:#a0aec0;margin-top:6px;">00:00 / 00:08</div>');
+  const bar = document.getElementById('promoBar');
+  const time = document.getElementById('promoTime');
+  let n = 0;
+  const timer = setInterval(() => {
+    n += 1;
+    if (!document.getElementById('promoBar')) { clearInterval(timer); return; }
+    bar.style.width = Math.min(100, n * 12.5) + '%';
+    time.textContent = '00:0' + Math.min(8, n) + ' / 00:08';
+    if (n >= 8) clearInterval(timer);
+  }, 400);
+  logBrowseEvent('view_video', { title: v.title });
+}
+
+function jumpCarousel(index) {
+  carouselIndex = index;
+  document.querySelectorAll('.carousel-slide').forEach((s, i) => s.classList.toggle('active', i === index));
+  document.querySelectorAll('.carousel-dot').forEach((d, i) => d.classList.toggle('active', i === index));
+  if (carouselTimer) clearInterval(carouselTimer);
+  carouselTimer = setInterval(() => {
+    carouselIndex = (carouselIndex + 1) % videoCarousel.length;
+    jumpCarousel(carouselIndex);
+  }, 3500);
+}
+
+function openTagMatch(tag) {
+  const rules = {
+    'TOD地铁房': ['p3', '杭珹未来中心'],
+    '低密改善': ['p2', '未科地王'],
+    '一线江景': ['p1', '奥映世纪'],
+    '学区刚需': ['p1', '保利天珺']
+  };
+  const hit = rules[tag] || [];
+  let body = '<p style="font-size:13px;color:#718096;margin-bottom:12px;">根据标签「' + tag + '」在本地项目库中匹配。点击即可进入项目。</p>';
+  lpProjects.filter(p => hit.includes(p.id)).forEach(p => {
+    body += '<div class="card-sm" style="cursor:pointer" onclick="document.getElementById(\'appSheet\').remove();openProjectDetail(\'' + p.id + '\')"><b>' + p.icon + ' ' + p.name + '</b><div style="font-size:12px;color:#718096;">LP共创 · ' + p.location + ' · ' + (p.minInvest/10000) + '万起</div></div>';
+  });
+  realProjects.filter(p => hit.includes(p.name)).forEach(p => {
+    body += '<div class="card-sm" style="cursor:pointer" onclick="document.getElementById(\'appSheet\').remove();openProjectDetail(\'real-' + p.name + '\')"><b>' + p.icon + ' ' + p.name + '</b><div style="font-size:12px;color:#718096;">在售参考 · ' + p.location + ' · ' + p.price + '</div></div>';
+  });
+  body += '<button class="btn btn-outline" style="width:100%;margin-top:8px" onclick="document.getElementById(\'appSheet\').remove();openSub(\'demand\')">用这个偏好写一段需求</button>';
+  showSheet('匹配 · ' + tag, body);
+  logBrowseEvent('tag_click', { tag });
+}
+
+function openLive(projectId) {
+  const p = lpProjects.find(x => x.id === projectId);
+  if (!p) return;
+  const cams = ['1号楼东立面', '地库防水', '样板层精装'];
+  showSheet('工地直播 · ' + p.name, ''
+    + '<div id="liveStage" style="background:#0f172a;color:#fff;border-radius:14px;padding:28px 16px;text-align:center;margin-bottom:12px;">'
+    + '<div style="font-size:36px;">📹</div><div style="margin-top:8px;font-weight:700;">' + cams[0] + '</div>'
+    + '<div style="font-size:12px;opacity:.7;margin-top:4px;">演示信号 · 阶段 ' + stages[p.stage-1].name + '</div></div>'
+    + '<div style="display:flex;gap:8px;margin-bottom:12px;">' + cams.map((c, i) => '<button class="btn btn-outline btn-sm" onclick="switchCam(\'' + c + '\')">' + (i+1) + '号机位</button>').join('') + '</div>'
+    + '<div style="font-size:13px;color:#4a5568;line-height:1.6;">当前节点：' + stages[p.stage-1].icon + ' ' + stages[p.stage-1].name + '。安全施工天数与质量记录可在 GP 后台「设计与工程」查看同一项目。</div>');
+}
+
+function switchCam(name) {
+  const stage = document.getElementById('liveStage');
+  if (!stage) return;
+  stage.querySelector('div:nth-child(2)').textContent = name;
+  showAppToast('已切换到「' + name + '」');
+}
+
+function openInvestIntent(projectId) {
+  const p = lpProjects.find(x => x.id === projectId);
+  if (!p) return;
+  showSheet('成为 LP · ' + p.name, ''
+    + '<div style="font-size:13px;color:#4a5568;line-height:1.7;margin-bottom:12px;">最低 ' + (p.minInvest/10000) + ' 万起。出资进入托管账户，享购房折扣与利润分红。CSI ≥ 4.5 时 GP 管理费按 100% 计提。</div>'
+    + '<label style="font-size:12px;font-weight:600;">意向金额（万元）</label>'
+    + '<input id="intentAmount" type="number" value="' + (p.minInvest/10000) + '" style="width:100%;margin:6px 0 10px;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;">'
+    + '<label style="font-size:12px;font-weight:600;">联系称呼</label>'
+    + '<input id="intentName" placeholder="怎么称呼您" style="width:100%;margin:6px 0 12px;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;">'
+    + '<button class="btn btn-orange" style="width:100%" onclick="submitInvestIntent(\'' + p.id + '\')">提交认购意向</button>');
+}
+
+function submitInvestIntent(projectId) {
+  const p = lpProjects.find(x => x.id === projectId);
+  const amount = document.getElementById('intentAmount')?.value;
+  const name = (document.getElementById('intentName')?.value || (currentUser && currentUser.name) || '访客').trim();
+  if (!amount || Number(amount) <= 0) { showAppToast('请填写意向金额'); return; }
+  const list = readJson('hf_invest_intents', []);
+  list.unshift({ projectId, project: p.name, amount: Number(amount), name, at: new Date().toISOString() });
+  writeJson('hf_invest_intents', list.slice(0, 30));
+  document.getElementById('appSheet')?.remove();
+  showAppToast('意向已记录，GP 后台「LP管理」可看到');
+  logBrowseEvent('lp_view', { project: p.name, amount });
+}
+
+function openStageReview(projectId) {
+  const p = lpProjects.find(x => x.id === projectId);
+  if (!p) return;
+  const stageName = stages[p.stage - 1].name;
+  showSheet('评价 · ' + stageName, ''
+    + '<p style="font-size:13px;color:#718096;margin-bottom:10px;">' + p.name + ' · 当前阶段满意度会写入本机，并出现在 GP 后台客户评价。</p>'
+    + '<div id="starPick" style="font-size:28px;letter-spacing:4px;cursor:pointer;margin-bottom:10px;">'
+    + [1,2,3,4,5].map(n => '<span data-n="' + n + '" onclick="pickStar(' + n + ')">☆</span>').join('') + '</div>'
+    + '<textarea id="reviewText" rows="3" placeholder="哪一点让你放心，或还想改进？" style="width:100%;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;font-family:inherit;"></textarea>'
+    + '<button class="btn btn-primary" style="width:100%;margin-top:10px" onclick="submitStageReview(\'' + p.id + '\')">提交评价</button>');
+  window._reviewScore = 5;
+  pickStar(5);
+}
+
+function pickStar(n) {
+  window._reviewScore = n;
+  const box = document.getElementById('starPick');
+  if (!box) return;
+  box.querySelectorAll('span').forEach(s => { s.textContent = Number(s.dataset.n) <= n ? '★' : '☆'; s.style.color = '#f6ad55'; });
+}
+
+function submitStageReview(projectId) {
+  const p = lpProjects.find(x => x.id === projectId);
+  const text = (document.getElementById('reviewText')?.value || '').trim() || '阶段体验符合预期';
+  const score = window._reviewScore || 5;
+  const item = {
+    user: (currentUser && currentUser.name) || '我',
+    project: p.name,
+    stage: stages[p.stage - 1].name,
+    score,
+    text,
+    date: new Date().toISOString().slice(0, 10),
+    source: 'client'
+  };
+  evaluations.unshift(item);
+  const extra = readJson('hf_client_reviews', []);
+  extra.unshift(item);
+  writeJson('hf_client_reviews', extra.slice(0, 40));
+  document.getElementById('appSheet')?.remove();
+  showAppToast('评价已提交，CSI 样本 +1');
+  logBrowseEvent('rate', { project: p.name, score });
+  if (currentTab === 'discover') renderDiscover();
+}
+
+function analyzeDemand(text) {
+  const tags = [];
+  if (/四房|4房|四居/.test(text)) tags.push('四房以上');
+  if (/三房|3房|三居/.test(text)) tags.push('三房两厅');
+  if (/地铁|TOD|轨交/.test(text)) tags.push('TOD地铁房');
+  if (/学区|学校|教育/.test(text)) tags.push('学区刚需');
+  if (/江景|一线江|钱塘江/.test(text)) tags.push('一线江景');
+  if (/低密|别墅|叠|联排|山/.test(text)) tags.push('低密改善');
+  if (/改善/.test(text)) tags.push('改善型住房');
+  if (/刚需|首套/.test(text)) tags.push('刚需首套');
+  const budgetMatch = text.match(/(\d+)\s*万/);
+  const budget = budgetMatch ? Number(budgetMatch[1]) : null;
+  const matches = lpProjects.map(p => {
+    let score = 46;
+    const reason = [];
+    if (budget && budget >= p.minInvest / 10000) { score += 12; reason.push('预算覆盖起投'); }
+    if (tags.includes('TOD地铁房') && p.id === 'p3') { score += 24; reason.push('地铁上盖'); }
+    if ((tags.includes('低密改善')) && p.id === 'p2') { score += 24; reason.push('低密改善'); }
+    if ((tags.includes('四房以上') || tags.includes('学区刚需') || tags.includes('改善型住房')) && p.id === 'p1') { score += 18; reason.push('改善户型'); }
+    if (tags.includes('一线江景') && p.id === 'p2') { score += 10; reason.push('临江板块'); }
+    if (!reason.length) reason.push('综合区位接近');
+    return { id: p.id, name: p.name, score: Math.min(98, score), reason: reason[0] };
+  }).sort((a, b) => b.score - a.score);
+  return { tags, budget, matches };
+}
+
+function submitDemand() {
+  const input = document.getElementById('demandText');
+  const text = (input?.value || '').trim();
+  if (text.length < 4) { showAppToast('请再具体描述一下户型、地段或预算'); return; }
+  const result = analyzeDemand(text);
+  const record = {
+    id: 'd' + Date.now().toString(36),
+    text,
+    tags: result.tags,
+    budget: result.budget,
+    matches: result.matches,
+    at: new Date().toISOString(),
+    name: (currentUser && currentUser.name) || '访客'
+  };
+  const all = readJson('hf_client_demands', []);
+  all.unshift(record);
+  writeJson('hf_client_demands', all.slice(0, 40));
+  if (result.tags.length) {
+    userProfile.tags = Array.from(new Set((userProfile.tags || []).concat(result.tags)));
+    writeJson('hf_user_profile', userProfile);
+  }
+  logBrowseEvent('demand_submit', { tags: result.tags });
+  const box = document.getElementById('demandResult');
+  if (!box) return;
+  box.innerHTML = '<div style="font-weight:700;margin-bottom:8px;">匹配结果（本地规则，非云端模型）</div>'
+    + (result.tags.length ? '<div style="margin-bottom:8px;">' + result.tags.map(t => '<span class="tag tag-blue" style="margin-right:6px;">' + t + '</span>').join('') + '</div>' : '<div style="font-size:12px;color:#718096;margin-bottom:8px;">未抽出明确标签，已按综合分推荐。</div>')
+    + result.matches.map(m => '<div class="card-sm" style="cursor:pointer" onclick="closeSub(\'demand\');openProjectDetail(\'' + m.id + '\')"><div style="display:flex;justify-content:space-between;"><b>' + m.name + '</b><span style="color:#38a169;font-weight:700;">' + m.score + '分</span></div><div style="font-size:12px;color:#718096;">' + m.reason + ' · 点击查看</div></div>').join('')
+    + '<div style="font-size:12px;color:#718096;margin-top:6px;">这条需求已保存在本机。用同一地址打开 GP 后台的「需求洞察」即可看到。</div>';
+  showAppToast('需求已提交，并完成匹配');
+}
+
+function copyInviteLink() {
+  const code = (currentUser && currentUser.id) || 'GUEST';
+  const link = location.origin + location.pathname.replace(/[^/]*$/, '') + 'app.html?invite=' + encodeURIComponent(code);
+  const done = () => showAppToast('邀请链接已复制');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(link).then(done).catch(() => { window.prompt('复制邀请链接', link); });
+  } else {
+    window.prompt('复制邀请链接', link);
+  }
+}
+
+function openSetting(key) {
+  if (key === 'logout') { doLogout(); closeSub('settings'); return; }
+  if (key === 'profile') {
+    const u = currentUser || { name: '访客', phone: '未登录', id: '-', tier: 'bronze' };
+    showSheet('个人信息', ''
+      + '<div style="font-size:13px;color:#718096;margin-bottom:8px;">会员 ID ' + u.id + ' · ' + (MEMBER_TIERS[u.tier] || '') + '</div>'
+      + '<label style="font-size:12px;font-weight:600;">昵称</label>'
+      + '<input id="profileName" value="' + (u.name || '') + '" style="width:100%;margin:6px 0 12px;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;">'
+      + '<div style="font-size:13px;margin-bottom:12px;">手机 ' + (u.phone || '未绑定') + '</div>'
+      + '<button class="btn btn-primary" style="width:100%" onclick="saveProfileName()">保存</button>');
+    return;
+  }
+  if (key === 'security') {
+    showSheet('账号安全', '<p style="font-size:13px;color:#4a5568;line-height:1.7;">演示环境不保存真实密码。验证码登录即可，任意 6 位数字通过校验。</p><button class="btn btn-outline" style="width:100%" onclick="showAppToast(\'已发送安全验证（演示）\')">发送安全验证</button>');
+    return;
+  }
+  if (key === 'kyc') {
+    const ok = currentUser && (currentUser.tier === 'lp_partner' || currentUser.tier === 'diamond');
+    showSheet('实名认证', ok
+      ? '<p style="font-size:14px;">当前账号已完成实名，可参与 LP 认购。</p>'
+      : '<p style="font-size:13px;color:#4a5568;margin-bottom:10px;">提交后仅在本机标记为已认证，不会上传证件。</p><button class="btn btn-primary" style="width:100%" onclick="writeJson(\'hf_kyc\',{ok:true,at:Date.now()});document.getElementById(\'appSheet\').remove();showAppToast(\'已完成本机实名（演示）\')">确认认证</button>');
+    return;
+  }
+  if (key === 'notify' || key === 'privacy') {
+    const storeKey = key === 'notify' ? 'hf_notify_prefs' : 'hf_privacy_prefs';
+    const prefs = readJson(storeKey, key === 'notify' ? { progress: true, dividend: true, vote: true } : { profile: true, history: false });
+    const title = key === 'notify' ? '通知设置' : '隐私设置';
+    const rows = Object.keys(prefs).map(k => {
+      const labels = { progress:'建造进度', dividend:'分红到账', vote:'共创投票', profile:'允许画像推荐', history:'公开浏览记录' };
+      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #f1f5f9;"><span>' + (labels[k] || k) + '</span><button class="btn btn-sm ' + (prefs[k] ? 'btn-primary' : 'btn-outline') + '" onclick="togglePrefStore(\'' + storeKey + '\',\'' + k + '\',\'' + key + '\')">' + (prefs[k] ? '开' : '关') + '</button></div>';
+    }).join('');
+    showSheet(title, rows);
+    return;
+  }
+  if (key === 'about') {
+    showSheet('关于房找人', '<p style="font-size:14px;line-height:1.7;">房找人是客户参与的理想家：先表达需求，再共创设计，购房客户可以成为 LP。品质由 CSI 约束 GP 管理费。本页是可点击的本地演示，数据保存在浏览器中。</p><p style="margin-top:12px;"><a href="index.html" style="color:#2d5a8e;font-weight:700;">返回门户首页</a></p>');
+  }
+}
+
+function saveProfileName() {
+  const name = (document.getElementById('profileName')?.value || '').trim();
+  if (!name) { showAppToast('请填写昵称'); return; }
+  if (!currentUser) { showAppToast('请先登录'); return; }
+  currentUser.name = name;
+  currentUser.avatar = name[0];
+  writeJson('hf_current_user', currentUser);
+  document.getElementById('appSheet')?.remove();
+  showAppToast('昵称已更新');
+  renderMe();
+}
+
+function togglePrefStore(storeKey, field, reopen) {
+  const prefs = readJson(storeKey, {});
+  prefs[field] = !prefs[field];
+  writeJson(storeKey, prefs);
+  document.getElementById('appSheet')?.remove();
+  openSetting(reopen);
+}
+
+function likePost(i) {
+  const p = communityPosts[i];
+  if (!p) return;
+  p.liked = !p.liked;
+  p.likes += p.liked ? 1 : -1;
+  renderCocreate();
+}
+function replyPost(i) {
+  const text = window.prompt('回复这条讨论');
+  if (!text || !text.trim()) return;
+  const who = (currentUser && currentUser.name) || '我';
+  communityPosts[i].replies.push(who + '：' + text.trim());
+  logBrowseEvent('community_post', { reply: true });
+  renderCocreate();
+}
+function sharePost(i) {
+  const p = communityPosts[i];
+  const payload = '房找人共创：' + p.user + '说「' + p.content + '」';
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(payload).then(() => showAppToast('讨论内容已复制')).catch(() => window.prompt('复制分享文案', payload));
+  } else window.prompt('复制分享文案', payload);
+}
+
+function sendServiceMessage() {
+  const input = document.getElementById('serviceInput');
+  const text = (input?.value || '').trim();
+  if (!text) { showAppToast('请输入想咨询的问题'); return; }
+  const log = document.getElementById('serviceLog');
+  const mine = document.createElement('div');
+  mine.style.cssText = 'text-align:right;margin:8px 0;';
+  mine.innerHTML = '<span style="display:inline-block;background:#1a365d;color:#fff;border-radius:12px;padding:8px 12px;font-size:13px;">' + text.replace(/</g, '') + '</span>';
+  log.appendChild(mine);
+  input.value = '';
+  const reply = document.createElement('div');
+  reply.style.cssText = 'margin:8px 0;';
+  let answer = '已记下。演示客服会根据关键词回复：需求去首页入口，LP 看投资页，工地直播在项目详情里。';
+  if (/CSI|满意度/.test(text)) answer = 'CSI 高于或等于 4.5 时，GP 管理费按 100% 收取；低于 3.5 会降到 70% 并要求整改。';
+  else if (/LP|投资|分红/.test(text)) answer = 'LP 最低 30 万起，资金进托管账户。投资页可以看份额、流水和星耀城招募。';
+  else if (/登录|验证码/.test(text)) answer = '演示账号 13800001111、13900002222、13700003333，验证码任意 6 位。';
+  reply.innerHTML = '<span style="display:inline-block;background:#f7fafc;border-radius:12px;padding:8px 12px;font-size:13px;">' + answer + '</span>';
+  setTimeout(() => log.appendChild(reply), 400);
+}
+
+function showLegal(kind) {
+  const title = kind === 'privacy' ? '隐私政策' : '用户协议';
+  const body = kind === 'privacy'
+    ? '演示版只把昵称、需求、评价和认购意向存在你自己的浏览器 localStorage 中，不上传服务器，清除站点数据即可删除。'
+    : '房找人演示用于说明「客户即投资人」的产品流程。页面中的金额、CSI 和项目进度都是样例，不构成投资要约。';
+  showSheet(title, '<p style="font-size:14px;line-height:1.7;">' + body + '</p>');
+}
+
 // 子页面
 function openSub(name) {
   const el = document.getElementById('sub-' + name);
@@ -1573,11 +1962,11 @@ function openSub(name) {
     case 'notifications':
       html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>消息通知</h3></div>';
       html += '<div style="padding:16px">';
-      notifications.forEach(n => {
-        html += '<div class="notif-item' + (n.read ? '' : ' unread') + '">';
+      notifications.forEach((n, i) => {
+        html += '<div class="notif-item' + (n.read ? '' : ' unread') + '" onclick="markNotif(' + i + ')" style="cursor:pointer">';
         html += '<div class="notif-icon">' + n.icon + '</div>';
         html += '<div class="notif-content"><div class="notif-title">' + n.title + '</div>';
-        html += '<div class="notif-text">' + n.text + '</div><div class="notif-time">' + n.time + '</div></div></div>';
+        html += '<div class="notif-text">' + (n.content || n.text || '') + '</div><div class="notif-time">' + n.time + (n.read ? ' · 已读' : ' · 点击标为已读') + '</div></div></div>';
       });
       html += '</div>';
       break;
@@ -1600,6 +1989,7 @@ function openSub(name) {
         html += '<div class="faq-item"><div class="faq-q" onclick="toggleFaq(' + i + ')"><span>' + f.q + '</span><span>' + (open ? '▲' : '▼') + '</span></div>';
         html += '<div class="faq-a' + (open ? ' open' : '') + '">' + f.a + '</div></div>';
       });
+      html += '<button class="btn btn-outline" style="width:100%;margin-top:8px" onclick="closeSub(\'faq\');openSub(\'service\')">联系在线客服</button>';
       html += '</div>';
       break;
 
@@ -1607,9 +1997,18 @@ function openSub(name) {
       html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>表达住房需求</h3></div>';
       html += '<div style="padding:16px">';
       html += '<div class="card"><div style="font-size:14px;font-weight:600;margin-bottom:10px">💬 描述您的理想居住需求</div>';
-      html += '<textarea class="form-input" rows="4" placeholder="例如：我需要一套四房两厅的房子，希望在地铁沿线，预算500万左右，最好有好的学区..."></textarea>';
-      html += '<div style="font-size:12px;color:#718096;margin-bottom:10px">AI将分析您的需求并匹配合适的项目</div>';
-      html += '<button class="btn btn-primary" style="width:100%" onclick="showAppToast(\'需求分析已提交，AI正在为您匹配最佳方案\')">提交需求分析</button></div>';
+      html += '<textarea id="demandText" class="form-input" rows="4" placeholder="例如：我需要一套四房两厅的房子，希望在地铁沿线，预算500万左右，最好有好的学区..."></textarea>';
+      html += '<div style="font-size:12px;color:#718096;margin-bottom:10px">将在本机分析户型、预算和标签，并推荐可参与的 LP 项目</div>';
+      html += '<button class="btn btn-primary" style="width:100%" onclick="submitDemand()">提交需求分析</button></div>';
+      html += '<div id="demandResult"></div>';
+      const prevDemands = readJson('hf_client_demands', []);
+      if (prevDemands.length) {
+        html += '<div class="card"><div class="section-title">最近提交</div>';
+        prevDemands.slice(0, 3).forEach(d => {
+          html += '<div style="font-size:13px;padding:8px 0;border-bottom:1px solid #f7fafc;">' + d.text + '</div>';
+        });
+        html += '</div>';
+      }
       html += '</div>';
       break;
 
@@ -1618,18 +2017,17 @@ function openSub(name) {
       html += '<div style="padding:16px;text-align:center">';
       html += '<div class="card"><div style="font-size:40px;margin-bottom:10px">🎁</div>';
       html += '<div style="font-size:16px;font-weight:700;margin-bottom:6px">邀请好友加入房找人</div>';
-      html += '<div style="font-size:13px;color:#718096;margin-bottom:10px">每成功邀请1位好友，双方各得500元购房基金</div>';
-      html += '<button class="btn btn-orange" onclick="showAppToast(\'邀请链接已复制到剪贴板\')">📤 分享邀请链接</button></div>';
+      html += '<div style="font-size:13px;color:#718096;margin-bottom:10px">每成功邀请 1 位好友，双方各得 500 元购房基金（演示记账）</div>';
+      html += '<button class="btn btn-orange" onclick="copyInviteLink()">📤 复制邀请链接</button></div>';
       html += '</div>';
       break;
 
     case 'settings':
       html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>设置</h3></div>';
       html += '<div style="padding:16px">';
-      const settings = ['个人信息', '账号安全', '实名认证', '通知设置', '隐私设置', '关于房找人', '退出登录'];
-      settings.forEach(s => {
-        html += '<div class="card-sm" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer">';
-        html += '<span style="font-size:14px">' + s + '</span><span style="color:#a0aec0">›</span></div>';
+      [['profile','个人信息'],['security','账号安全'],['kyc','实名认证'],['notify','通知设置'],['privacy','隐私设置'],['about','关于房找人'],['logout','退出登录']].forEach(pair => {
+        html += '<div class="card-sm" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="openSetting(\'' + pair[0] + '\')">';
+        html += '<span style="font-size:14px">' + pair[1] + '</span><span style="color:#a0aec0">›</span></div>';
       });
       html += '</div>';
       break;
@@ -1637,18 +2035,27 @@ function openSub(name) {
     case 'service':
       html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>客服中心</h3></div>';
       html += '<div style="padding:16px">';
-      html += '<div class="card" style="text-align:center"><div style="font-size:40px;margin-bottom:8px">💬</div>';
-      html += '<div style="font-size:15px;font-weight:700">在线客服</div><div style="font-size:12px;color:#718096">工作时间 9:00-21:00</div></div>';
+      html += '<div class="card"><div style="font-size:15px;font-weight:700;margin-bottom:4px;">在线客服</div><div style="font-size:12px;color:#718096;margin-bottom:8px;">工作时间 9:00-21:00 · 演示自动回复</div>';
+      html += '<div id="serviceLog"><div style="margin:8px 0;"><span style="display:inline-block;background:#f7fafc;border-radius:12px;padding:8px 12px;font-size:13px;">你好，我是房找人顾问。可以问 CSI、LP 投资或登录方式。</span></div></div>';
+      html += '<div style="display:flex;gap:8px;margin-top:8px;"><input id="serviceInput" placeholder="输入问题" style="flex:1;padding:10px;border:1.5px solid #e2e8f0;border-radius:10px;"><button class="btn btn-primary btn-sm" onclick="sendServiceMessage()">发送</button></div></div>';
       html += '</div>';
       break;
 
     case 'design':
       html += '<div class="sub-page-header"><span class="back" onclick="closeSub(\'' + name + '\')">← 返回</span><h3>我的设计方案</h3></div>';
       html += '<div style="padding:16px">';
-      html += '<div class="card"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:32px">🏘️</div>';
-      html += '<div><div style="font-weight:700">翡翠湾花园 · 定制方案</div><div style="font-size:12px;color:#718096">户型: 四房两厅两卫 | 风格: 现代简约 | 智能: 全屋智能</div></div></div></div>';
+      const savedDesigns = readJson('hf_designs', []);
+      if (!savedDesigns.length) {
+        html += '<div class="card"><div style="font-weight:700;margin-bottom:6px;">还没有保存的方案</div><div style="font-size:13px;color:#718096;margin-bottom:10px;">去共创里选户型、风格和智能包，点「保存方案」。</div>';
+        html += '<button class="btn btn-primary" onclick="closeSub(\'design\');switchTab(\'cocreate\')">去共创</button></div>';
+      }
+      savedDesigns.forEach(d => {
+        const bits = Object.keys(d.modules || {}).map(k => k + '：' + d.modules[k]).join(' ｜ ');
+        html += '<div class="card" onclick="closeSub(\'design\');switchTab(\'cocreate\')" style="cursor:pointer"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:32px">🏘️</div>';
+        html += '<div><div style="font-weight:700">' + d.project + ' · 我的方案</div><div style="font-size:12px;color:#718096">' + (bits || '已保存') + '</div></div></div></div>';
+      });
       html += '<div class="card"><div style="display:flex;align-items:center;gap:12px"><div style="font-size:32px">🏔️</div>';
-      html += '<div><div style="font-weight:700">云栖山居 · 定制方案</div><div style="font-size:12px;color:#718096">户型: 四房两厅三卫 | 风格: 新中式 | 庭院: 中式庭院</div></div></div></div>';
+      html += '<div><div style="font-weight:700">云栖山居 · 参考方案</div><div style="font-size:12px;color:#718096">户型: 四房两厅三卫 ｜ 风格: 新中式 ｜ 庭院: 中式庭院</div></div></div></div>';
       html += '</div>';
       break;
 
@@ -1738,19 +2145,27 @@ function showAppToast(msg) {
   t._timer = setTimeout(() => { t.style.opacity = '0'; t.style.bottom = '80px'; }, 2000);
 }
 
+function markNotif(i) {
+  if (!notifications[i]) return;
+  notifications[i].read = true;
+  openSub('notifications');
+}
+
 function postCommunityMsg() {
   const input = document.querySelector('#communityInput');
-  if (input && input.value.trim()) {
-    showAppToast('帖子发布成功！');
-    input.value = '';
-  } else {
-    showAppToast('请输入内容后再发布');
-  }
+  if (!input || !input.value.trim()) { showAppToast('请输入内容后再发布'); return; }
+  const who = (currentUser && currentUser.name) || '我';
+  communityPosts.unshift({ user: who, avatar: '#1a365d', content: input.value.trim(), likes: 0, replies: [], liked: false });
+  logBrowseEvent('community_post', {});
+  showAppToast('帖子发布成功！');
+  renderCocreate();
 }
 
 function voteOption(vi, name) {
+  selectedVotes[vi] = name;
   showAppToast('你已投票给「' + name + '」，感谢参与！');
-  setTimeout(() => switchCocreateTab('votes'), 500);
+  logBrowseEvent('vote', { name });
+  renderCocreate();
 }
 
 // ====== 会员登录与浏览追踪系统 ======
@@ -1778,7 +2193,8 @@ function showLoginModal(mode) {
       <h3 style="font-size:20px;font-weight:700;">${titles[mode] || '登录'}</h3>
       <span style="font-size:24px;cursor:pointer;color:#a0aec0;" onclick="closeLoginModal()">✕</span>
     </div>
-    <div style="font-size:12px;color:#718096;margin-bottom:16px;">登录即表示同意《用户协议》和《隐私政策》</div>
+    <div style="font-size:12px;color:#718096;margin-bottom:8px;">登录即表示同意<span style="color:#2d5a8e;cursor:pointer;" onclick="showLegal('agreement')">《用户协议》</span>和<span style="color:#2d5a8e;cursor:pointer;" onclick="showLegal('privacy')">《隐私政策》</span></div>
+    <div style="font-size:12px;color:#c05621;background:#fffaf0;border-radius:8px;padding:8px 10px;margin-bottom:12px;">演示账号 13800001111 / 13900002222 / 13700003333，验证码任意 6 位</div>
 
     <!-- 手机号 -->
     <div style="margin-bottom:14px;">
@@ -1904,7 +2320,7 @@ function doLogin(mode) {
 }
 
 function wechatLogin() {
-  showAppToast('微信登录功能需配置AppID后启用（演示模式）');
+  showAppToast('正在使用演示微信身份登录');
   // 模拟微信OAuth
   const mockWxUser = { name:'微信用户', id:'FZR_WX' + Date.now().toString(36).toUpperCase(), tier:'bronze', avatar:'微', phone:'未绑定', invest:0, projects:[], joinDate:new Date().toISOString().slice(0,7), points:50 };
   currentUser = mockWxUser;

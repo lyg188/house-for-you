@@ -40,6 +40,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC'
 .header-right { display:flex; align-items:center; gap:20px; font-size:14px; }
 .header-right .notify { position:relative; cursor:pointer; font-size:18px; }
 .header-right .notify .badge { position:absolute; top:-6px; right:-6px; width:18px; height:18px; background:#e53e3e; border-radius:50%; font-size:10px; display:flex; align-items:center; justify-content:center; color:#fff; }
+.notify-panel { display:none; position:absolute; right:0; top:36px; width:320px; background:#fff; color:#2d3748; border-radius:12px; box-shadow:0 12px 32px rgba(0,0,0,0.15); z-index:80; text-align:left; overflow:hidden; }
+.notify-panel.open { display:block; }
+.notify-item { padding:12px 14px; border-bottom:1px solid #f1f5f9; cursor:pointer; }
+.notify-item:hover { background:#f7fafc; }
+.notify-item.read { opacity:0.65; }
+.clickable { cursor:pointer; }
 .content { flex:1; padding:24px 32px; overflow-y:auto; }
 .page { display:none; }
 .page.active { display:block; }
@@ -400,6 +406,7 @@ tr:hover td { background:#f7fafc; }
       <div>
         <div style="font-weight:500;">周志远</div>
         <div style="color:rgba(255,255,255,0.5);">GP管理员</div>
+        <a href="index.html" style="display:block;margin-top:6px;color:rgba(255,255,255,0.75);text-decoration:none;">← 返回门户</a>
       </div>
     </div>
   </div>
@@ -410,7 +417,7 @@ tr:hover td { background:#f7fafc; }
   <header class="header">
     <h2 id="pageTitle">仪表盘</h2>
     <div class="header-right">
-      <div class="notify">🔔<span class="badge">3</span></div>
+      <div class="notify" id="notifyBell" onclick="toggleNotices(event)">🔔<span class="badge" id="noticeBadge">3</span><div class="notify-panel" id="noticePanel"></div></div>
       <span>2026-07-17 周五</span>
     </div>
   </header>
@@ -576,6 +583,7 @@ function initPageScripts(page) {
       t.addEventListener('click', function() {
         document.querySelectorAll('.collab-tab').forEach(s => s.classList.remove('active'));
         this.classList.add('active');
+        collabTab = this.dataset.tab;
         document.querySelectorAll('.collab-content').forEach(s => s.classList.remove('active'));
         document.getElementById('collab-'+this.dataset.tab).classList.add('active');
       });
@@ -692,7 +700,7 @@ function handleCollabAction(action, btn) {
          <div class="detail-row"><span class="detail-label">截止日期</span><span class="detail-value">${b.deadline}</span></div>
          ${b.winner ? `<div class="detail-row"><span class="detail-label">中标单位</span><span class="detail-value" style="color:#38a169;font-weight:700;">${b.winner}</span></div>` : ''}`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>
-         <button class="btn-confirm" onclick="showToast('已进入评标工作台','success');document.getElementById('globalModal').style.display='none'">进入工作台</button>`
+         <button class="btn-confirm" onclick="openBidWorkbench('${b.id}')">进入工作台</button>`
       );
       break;
     }
@@ -703,12 +711,7 @@ function handleCollabAction(action, btn) {
          <div class="form-group"><label>预算金额</label><input id="fBidBudget" placeholder="例如：5000万"></div>
          <div class="form-group"><label>截止日期</label><input id="fBidDeadline" type="date"></div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button>
-         <button class="btn-confirm" onclick="
-           const n=document.getElementById('fBidName').value;
-           if(!n){alert('请输入项目名称');return;}
-           showToast('招标项目「'+n+'」创建成功！','success');
-           document.getElementById('globalModal').style.display='none';
-         ">确认创建</button>`
+         <button class="btn-confirm" onclick="commitNewBidding()">确认创建</button>`
       );
       break;
     }
@@ -735,12 +738,7 @@ function handleCollabAction(action, btn) {
          <div class="form-group"><label>资质等级</label><select id="fSupLevel"><option>特级</option><option>一级</option><option>二级</option></select></div>
          <div class="form-group"><label>联系人</label><input id="fSupContact" placeholder="姓名 电话"></div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button>
-         <button class="btn-confirm" onclick="
-           const n=document.getElementById('fSupName').value;
-           if(!n){alert('请输入供应商名称');return;}
-           showToast('供应商「'+n+'」已加入考察库','success');
-           document.getElementById('globalModal').style.display='none';
-         ">确认添加</button>`
+         <button class="btn-confirm" onclick="commitNewBidder()">确认添加</button>`
       );
       break;
     }
@@ -763,8 +761,8 @@ function handleCollabAction(action, btn) {
            📎 附件：${d.name}_审图意见.pdf (2.1MB)
          </div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>
-         ${d.status === '评审中' ? `<button class="btn-confirm" onclick="showToast('方案评审已通过！','success');document.getElementById('globalModal').style.display='none'">通过评审</button>` : ''}
-         <button class="btn-confirm" style="background:#ed8936;" onclick="showToast('已下载方案文件','success');document.getElementById('globalModal').style.display='none'">下载附件</button>`
+         ${d.status === '评审中' ? `<button class="btn-confirm" onclick="approveDesign('${d.id}')">通过评审</button>` : ''}
+         <button class="btn-confirm" style="background:#ed8936;" onclick="downloadPlan('${d.id}')">下载附件</button>`
       );
       break;
     }
@@ -775,12 +773,7 @@ function handleCollabAction(action, btn) {
          <div class="form-group"><label>设计单位</label><input id="fDsDesigner" placeholder="请输入设计单位"></div>
          <div class="form-group"><label>备注</label><textarea id="fDsNote" placeholder="方案说明..."></textarea></div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button>
-         <button class="btn-confirm" onclick="
-           const n=document.getElementById('fDsName').value;
-           if(!n){alert('请输入方案名称');return;}
-           showToast('方案「'+n+'」已创建，版本V1.0','success');
-           document.getElementById('globalModal').style.display='none';
-         ">创建方案</button>`
+         <button class="btn-confirm" onclick="commitNewDesign()">创建方案</button>`
       );
       break;
     }
@@ -799,7 +792,7 @@ function handleCollabAction(action, btn) {
           </div>
         </div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button>
-         <button class="btn-confirm" onclick="showToast('BIM平台已启动，可在新窗口查看模型','success');document.getElementById('globalModal').style.display='none'">在新窗口打开</button>`
+         <button class="btn-confirm" onclick="showBimSummary()">查看模型摘要</button>`
       );
       break;
     }
@@ -812,12 +805,7 @@ function handleCollabAction(action, btn) {
          <div class="form-group"><label>投诉内容</label><textarea id="fCpContent" placeholder="请详细描述投诉内容..."></textarea></div>
          <div class="form-group"><label>严重程度</label><select id="fCpSeverity"><option>低</option><option>中</option><option>高</option></select></div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button>
-         <button class="btn-confirm" onclick="
-           const c=document.getElementById('fCpCustomer').value;
-           if(!c){alert('请输入客户姓名');return;}
-           showToast('投诉工单已创建，已指派处理人','success');
-           document.getElementById('globalModal').style.display='none';
-         ">提交投诉</button>`
+         <button class="btn-confirm" onclick="commitNewComplaint()">提交投诉</button>`
       );
       break;
     }
@@ -829,12 +817,7 @@ function handleCollabAction(action, btn) {
          <div class="form-group"><label>维修类型</label><select id="fRpType"><option>土建</option><option>电气</option><option>给排水</option><option>门窗</option><option>暖通</option></select></div>
          <div class="form-group"><label>紧急程度</label><select id="fRpUrgency"><option>一般</option><option>紧急</option></select></div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button>
-         <button class="btn-confirm" onclick="
-           const u=document.getElementById('fRpUnit').value;
-           if(!u){alert('请输入房号');return;}
-           showToast('维修工单已派发，SLA计时开始','success');
-           document.getElementById('globalModal').style.display='none';
-         ">创建工单</button>`
+         <button class="btn-confirm" onclick="commitNewRepair()">创建工单</button>`
       );
       break;
     }
@@ -852,7 +835,7 @@ function handleCollabAction(action, btn) {
          <div class="detail-row"><span class="detail-label">处理人</span><span class="detail-value">${c.assignee}</span></div>
          <div class="detail-row"><span class="detail-label">截止日期</span><span class="detail-value">${c.deadline}</span></div>`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>
-         ${c.status === '处理中' ? `<button class="btn-confirm" onclick="showToast('投诉已标记为已解决','success');document.getElementById('globalModal').style.display='none'">标记已解决</button>` : ''}
+         ${c.status === '处理中' ? `<button class="btn-confirm" onclick="resolveComplaint('${c.id}')">标记已解决</button>` : ''}
          <button class="btn-confirm" style="background:#ed8936;" onclick="showToast('已通知${c.assignee}加急处理','success');document.getElementById('globalModal').style.display='none'">催办</button>`
       );
       break;
@@ -872,25 +855,179 @@ function handleCollabAction(action, btn) {
          ${r.worker ? `<div class="detail-row"><span class="detail-label">维修工人</span><span class="detail-value">${r.worker}</span></div>` : ''}
          ${r.doneDate ? `<div class="detail-row"><span class="detail-label">完成日期</span><span class="detail-value" style="color:#38a169;">${r.doneDate}</span></div>` : ''}`,
         `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>
-         ${r.status === '待派单' ? `<button class="btn-confirm" onclick="showToast('工单已派发给维修班组','success');document.getElementById('globalModal').style.display='none'">派单</button>` : ''}
-         ${r.status === '维修中' ? `<button class="btn-confirm" onclick="showToast('维修完成，待客户确认','success');document.getElementById('globalModal').style.display='none'">标记完成</button>` : ''}`
+         ${r.status === '待派单' ? `<button class="btn-confirm" onclick="dispatchRepair('${r.id}')">派单</button>` : ''}
+         ${r.status === '维修中' ? `<button class="btn-confirm" onclick="finishRepair('${r.id}')">标记完成</button>` : ''}`
       );
       break;
     }
     // 通用
     case 'approve-change': {
       const id = btn.dataset.id;
+      const ch = drawingChanges.find(x => x.id === id);
+      if (ch) ch.status = '已实施';
       showToast('变更申请 ' + id + ' 已审批通过', 'success');
+      refreshCollab();
       break;
     }
     case 'reject-change': {
       const id = btn.dataset.id;
+      const ch = drawingChanges.find(x => x.id === id);
+      if (ch) ch.status = '已驳回';
       showToast('变更申请 ' + id + ' 已驳回', 'error');
+      refreshCollab();
       break;
     }
     default:
-      showToast('功能开发中，敬请期待', '');
+      showToast('没有对应的操作', 'error');
   }
+}
+
+let collabTab = 'bidding';
+function refreshCollab() {
+  const tab = collabTab || 'bidding';
+  renderPage('collab');
+  if (tab !== 'bidding') {
+    const tabBtn = document.querySelector('.collab-tab[data-tab="' + tab + '"]');
+    if (tabBtn) tabBtn.click();
+  }
+}
+function commitNewBidding() {
+  const n = document.getElementById('fBidName').value.trim();
+  if (!n) { alert('请输入项目名称'); return; }
+  biddingData.unshift({
+    id: 'ZB' + String(Date.now()).slice(-6),
+    name: n,
+    type: document.getElementById('fBidType').value,
+    budget: document.getElementById('fBidBudget').value.trim() || '待定',
+    status: '招标中',
+    deadline: document.getElementById('fBidDeadline').value || '2026-09-01',
+    bidders: 0,
+    stage: '编制招标文件'
+  });
+  showToast('招标项目「' + n + '」已加入列表', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  refreshCollab();
+}
+function commitNewBidder() {
+  const n = document.getElementById('fSupName').value.trim();
+  if (!n) { alert('请输入供应商名称'); return; }
+  bidders.unshift({ name: n, projects: 0, score: 4.0, status: '考察中', contact: document.getElementById('fSupContact').value.trim() || '待补充' });
+  showToast('供应商「' + n + '」已加入考察库', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  refreshCollab();
+}
+function commitNewDesign() {
+  const n = document.getElementById('fDsName').value.trim();
+  if (!n) { alert('请输入方案名称'); return; }
+  designPlans.unshift({
+    id: 'DS' + String(designPlans.length + 1).padStart(3, '0'),
+    project: document.getElementById('fDsProject').value,
+    name: n,
+    version: 'V1.0',
+    status: '编制中',
+    designer: document.getElementById('fDsDesigner').value.trim() || '待定',
+    date: '2026-07-18',
+    reviewer: '-'
+  });
+  showToast('方案「' + n + '」已创建', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'planning';
+  refreshCollab();
+}
+function commitNewComplaint() {
+  const c = document.getElementById('fCpCustomer').value.trim();
+  if (!c) { alert('请输入客户姓名'); return; }
+  complaints.unshift({
+    id: 'CP' + String(Date.now()).slice(-4),
+    project: document.getElementById('fCpProject').value,
+    customer: c,
+    type: document.getElementById('fCpType').value,
+    content: document.getElementById('fCpContent').value.trim() || '（未填写详情）',
+    severity: document.getElementById('fCpSeverity').value,
+    status: '处理中',
+    date: '2026-07-18',
+    assignee: '客服部',
+    deadline: '2026-07-25'
+  });
+  showToast('投诉工单已创建', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'complaint';
+  refreshCollab();
+}
+function commitNewRepair() {
+  const u = document.getElementById('fRpUnit').value.trim();
+  if (!u) { alert('请输入房号'); return; }
+  repairOrders.unshift({
+    id: 'RP' + String(Date.now()).slice(-4),
+    project: document.getElementById('fRpProject').value,
+    unit: u,
+    issue: document.getElementById('fRpIssue').value.trim() || '待补充',
+    type: document.getElementById('fRpType').value,
+    status: '待派单',
+    urgency: document.getElementById('fRpUrgency').value,
+    date: '2026-07-18',
+    sla: '72小时'
+  });
+  showToast('维修工单已创建', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'complaint';
+  refreshCollab();
+}
+function approveDesign(id) {
+  const d = designPlans.find(x => x.id === id);
+  if (d) { d.status = '已确认'; d.reviewer = '周志远'; }
+  showToast('方案评审已通过', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'planning';
+  refreshCollab();
+}
+function resolveComplaint(id) {
+  const c = complaints.find(x => x.id === id);
+  if (c) c.status = '已关闭';
+  showToast('投诉已标记为已解决', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'complaint';
+  refreshCollab();
+}
+function dispatchRepair(id) {
+  const r = repairOrders.find(x => x.id === id);
+  if (r) { r.status = '维修中'; r.worker = '维修班组'; }
+  showToast('工单已派发给维修班组', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'complaint';
+  refreshCollab();
+}
+function finishRepair(id) {
+  const r = repairOrders.find(x => x.id === id);
+  if (r) { r.status = '已完成'; r.doneDate = '2026-07-18'; }
+  showToast('维修完成，待客户确认', 'success');
+  document.getElementById('globalModal').style.display = 'none';
+  collabTab = 'complaint';
+  refreshCollab();
+}
+function openBidWorkbench(id) {
+  const b = biddingData.find(x => x.id === id);
+  if (!b) return;
+  const rows = bidders.slice(0, 3).map((s, i) => `<div class="detail-row"><span class="detail-label">${s.name}</span><span class="detail-value">技术 ${90 - i * 3} / 商务 ${88 - i * 2}</span></div>`).join('');
+  document.getElementById('modalBody').innerHTML = `<p style="margin-bottom:8px;">${b.name} · ${b.stage}</p>${rows}<p style="font-size:12px;color:#718096;margin-top:8px;">分数为演示数据，便于走完评标。</p>`;
+}
+function downloadPlan(id) {
+  const d = designPlans.find(x => x.id === id);
+  if (!d) return;
+  const text = ['房找人设计方案摘要', '编号 ' + d.id, '项目 ' + d.project, '名称 ' + d.name, '版本 ' + d.version, '状态 ' + d.status, '设计 ' + d.designer].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = d.id + '-' + d.name + '.txt';
+  a.click();
+  showToast('已下载方案摘要', 'success');
+}
+function showBimSummary() {
+  document.getElementById('modalBody').innerHTML = `
+    <div style="font-weight:700;margin-bottom:8px;">翡翠湾花园 · 模型摘要</div>
+    <div class="detail-row"><span class="detail-label">建筑</span><span class="detail-value">15F 标准层已合模</span></div>
+    <div class="detail-row"><span class="detail-label">结构</span><span class="detail-value">梁柱节点 V3 已更新</span></div>
+    <div class="detail-row"><span class="detail-label">机电</span><span class="detail-value">碰撞 12 处，待设计回复</span></div>
+    <div class="detail-row"><span class="detail-label">场地</span><span class="detail-value">塔吊覆盖满足 1/2/3 号楼</span></div>`;
 }
 
 // ====== 协同办公数据 ======
@@ -1066,7 +1203,7 @@ function renderPlanning() {
               <td>${c.reason}</td>
               <td>${c.from}</td>
               <td>${c.date}</td>
-              <td><span class="tag ${c.status==='已实施'?'tag-green':c.status==='审批中'?'tag-orange':'tag-red'}">${c.status}</span>${c.status==='审批中'?` <button class="btn-sm" style="background:#38a169;color:#fff;font-size:10px;margin-left:4px;" data-action="approve-change" data-id="${c.id}">通过</button><button class="btn-sm" style="background:#e53e3e;color:#fff;font-size:10px;margin-left:2px;" data-action="reject-change" data-id="${c.id}">驳回</button>`:''}</td>
+              <td><span class="tag ${c.status==='已实施'?'tag-green':c.status==='已驳回'?'tag-red':'tag-orange'}">${c.status}</span>${(c.status==='审批中'||c.status==='待审批')?` <button class="btn-sm" style="background:#38a169;color:#fff;font-size:10px;margin-left:4px;" data-action="approve-change" data-id="${c.id}">通过</button><button class="btn-sm" style="background:#e53e3e;color:#fff;font-size:10px;margin-left:2px;" data-action="reject-change" data-id="${c.id}">驳回</button>`:''}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -1254,19 +1391,19 @@ function renderComplaint() {
 function renderDashboard() {
   return `
     <div class="stat-grid">
-      <div class="stat-card">
+      <div class="stat-card clickable" data-admin="goto" data-page="projects">
         <div class="stat-icon" style="background:#ebf4ff;">🏘️</div>
         <div><div class="stat-value">${dashboardStats.totalProjects}</div><div class="stat-label">在管项目</div></div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card clickable" data-admin="goto" data-page="lp">
         <div class="stat-icon" style="background:#faf5ff;">👥</div>
         <div><div class="stat-value">${dashboardStats.totalLP}</div><div class="stat-label">LP合伙人</div></div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card clickable" data-admin="goto" data-page="evaluation">
         <div class="stat-icon" style="background:#fff5f7;">⭐</div>
         <div><div class="stat-value">${dashboardStats.avgCSI}</div><div class="stat-label">综合CSI</div></div>
       </div>
-      <div class="stat-card">
+      <div class="stat-card clickable" data-admin="goto" data-page="lp">
         <div class="stat-icon" style="background:#e6fffa;">💰</div>
         <div><div class="stat-value">25.7亿</div><div class="stat-label">管理资金</div></div>
       </div>
@@ -1286,8 +1423,8 @@ function renderDashboard() {
       </div>
       <div class="card">
         <div class="card-title">⚠️ 风险预警</div>
-        ${riskAlerts.map(r => `
-          <div style="display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid #f0f0f5;">
+        ${riskAlerts.map((r, i) => `
+          <div class="clickable" data-admin="risk" data-idx="${i}" style="display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid #f0f0f5;">
             <span class="dot ${r.level==='yellow'?'dot-yellow':'dot-green'}" style="margin-top:6px;"></span>
             <div style="flex:1;">
               <div style="font-size:13px;font-weight:500;">${r.project} · ${r.type}</div>
@@ -1306,7 +1443,7 @@ function renderDashboard() {
           ${projects.map(p => {
             const stageInfo = stages.find(s => s.id === p.stage) || {};
             return `
-            <tr>
+            <tr class="clickable" data-admin="project-detail" data-id="${p.id}">
               <td><strong>${p.icon} ${p.name}</strong><br><span style="font-size:11px;color:#718096;">${p.location}</span></td>
               <td><span class="tag stage-tag-${p.stage}">${stageInfo.name || '-'}</span></td>
               <td>
@@ -1330,6 +1467,7 @@ function renderDashboard() {
 // ========== 需求洞察 ==========
 function renderDemand() {
   return `
+    ${clientInboxCard()}
     <div class="grid-2">
       <div class="card">
         <div class="card-title">📍 区域需求热力图</div>
@@ -1391,7 +1529,7 @@ function renderDemand() {
           {icon:'🏋️',name:'健康社区',desc:'健康监测、运动设施、社区医疗配套',stats:'兴趣度 72% · 购买意向 58%'},
           {icon:'🎓',name:'教育社区',desc:'社区内教育配套、托管服务、素质教育课程',stats:'兴趣度 81% · 购买意向 67%'},
         ].map(c => `
-          <div class="concept-card">
+          <div class="concept-card clickable" data-admin="concept" data-name="${c.name}">
             <div class="concept-header">
               <span class="concept-icon">${c.icon}</span>
               <span class="concept-name">${c.name}</span>
@@ -1438,10 +1576,10 @@ function renderProjects() {
           <div class="project-metric"><div class="metric-value">${fmtMoney(p.totalInvestment)}</div><div class="metric-label">总投资</div></div>
         </div>
         <div class="project-actions">
-          <button class="btn btn-outline btn-sm">查看详情</button>
-          <button class="btn btn-outline btn-sm">阶段管理</button>
-          <button class="btn btn-outline btn-sm">LP沟通</button>
-          <button class="btn btn-primary btn-sm">下一阶段</button>
+          <button class="btn btn-outline btn-sm" data-admin="project-detail" data-id="${p.id}">查看详情</button>
+          <button class="btn btn-outline btn-sm" data-admin="project-stage" data-id="${p.id}">阶段管理</button>
+          <button class="btn btn-outline btn-sm" data-admin="project-lp" data-id="${p.id}">LP沟通</button>
+          <button class="btn btn-primary btn-sm" data-admin="project-next" data-id="${p.id}">下一阶段</button>
         </div>
       </div>`;
     }).join('')}
@@ -1450,7 +1588,22 @@ function renderProjects() {
 
 // ========== 客户评价 ==========
 function renderEvaluation() {
+  const clientReviews = readStore('hf_client_reviews', []);
   return `
+    <div class="card">
+      <div class="card-title">CSI 与管理费挂钩</div>
+      <table>
+        <thead><tr><th>CSI</th><th>管理费比例</th><th>动作</th></tr></thead>
+        <tbody>
+          <tr><td>≥ 4.5</td><td>100%</td><td>正常计提</td></tr>
+          <tr><td>4.0 – 4.5</td><td>90%</td><td>关注短板触点</td></tr>
+          <tr><td>3.5 – 4.0</td><td>80%</td><td>限期改进</td></tr>
+          <tr><td>&lt; 3.5</td><td>70%</td><td>强制整改</td></tr>
+        </tbody>
+      </table>
+      <div style="font-size:12px;color:#718096;margin-top:8px;">当前综合 CSI ${dashboardStats.avgCSI}，按 100% 计提。客户端新评价 ${clientReviews.length} 条。</div>
+    </div>
+    ${clientReviews.length ? `<div class="card"><div class="card-title">客户端刚提交的评价</div>${clientReviews.map(e => `<div class="eval-item"><div class="eval-header"><span class="eval-user">${e.user} · ${e.project} · ${e.stage}</span><span class="eval-score">⭐ ${e.score}</span></div><div class="eval-text">${e.text}</div><div class="eval-meta">${e.date} · 来自客户端本机</div></div>`).join('')}</div>` : '<div class="card" style="font-size:13px;color:#718096;">在客户端项目详情提交「评价本阶段」后，点右侧刷新即可出现在这里。<button class="btn btn-outline btn-sm" data-admin="refresh" style="margin-left:8px;">刷新客户数据</button></div>'}
     <div class="subtabs">
       <div class="subtab active" data-tab="csi-overview">CSI总览</div>
       <div class="subtab" data-tab="touchpoint">触点分析</div>
@@ -1531,7 +1684,7 @@ function renderEvaluation() {
     <div class="subtab-content" id="tickets">
       <div class="card">
         <table>
-          <thead><tr><th>ID</th><th>项目</th><th>问题</th><th>来源</th><th>严重度</th><th>状态</th><th>负责人</th><th>截止日期</th></tr></thead>
+          <thead><tr><th>ID</th><th>项目</th><th>问题</th><th>来源</th><th>严重度</th><th>状态</th><th>负责人</th><th>截止日期</th><th>操作</th></tr></thead>
           <tbody>
             ${tickets.map(t => `
               <tr>
@@ -1543,6 +1696,7 @@ function renderEvaluation() {
                 <td><span class="tag ${t.status==='已完成'?'tag-green':t.status==='处理中'?'tag-orange':'tag-purple'}">${t.status}</span></td>
                 <td>${t.assignee}</td>
                 <td>${t.due}</td>
+                <td><button class="btn btn-outline btn-sm" data-admin="ticket" data-id="${t.id}">处理</button></td>
               </tr>
             `).join('')}
           </tbody>
@@ -1555,7 +1709,12 @@ function renderEvaluation() {
 // ========== LP管理 ==========
 function renderLP() {
   const totalInvest = lpList.reduce((s,l) => s + parseInt(l.invest) || 0, 0);
+  const intents = readStore('hf_invest_intents', []);
   return `
+    <div class="card">
+      <div class="card-title">客户端认购意向 <button class="btn btn-outline btn-sm" data-admin="refresh">刷新</button></div>
+      ${intents.length ? intents.map(it => `<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0f0f5;font-size:13px;"><span><b>${it.name}</b> · ${it.project}</span><span>${it.amount} 万 · ${(it.at||'').slice(0,16).replace('T',' ')}</span></div>`).join('') : '<div style="font-size:13px;color:#718096;">还没有新的认购意向。在客户端 LP 项目详情点「立即了解」提交后，会出现在这里。</div>'}
+    </div>
     <div class="stat-grid">
       <div class="stat-card">
         <div class="stat-icon" style="background:#ebf4ff;">👥</div>
@@ -1579,7 +1738,7 @@ function renderLP() {
       <table>
         <thead><tr><th>姓名</th><th>等级</th><th>投资额</th><th>项目数</th><th>加入日期</th><th>状态</th><th>操作</th></tr></thead>
         <tbody>
-          ${lpList.map(l => `
+          ${lpList.map((l, i) => `
             <tr>
               <td><strong>${l.name}</strong></td>
               <td><span class="tag ${l.level==='VIP'?'tag-orange':l.level==='潜在'?'tag-purple':'tag-blue'}">${l.level}</span></td>
@@ -1587,7 +1746,7 @@ function renderLP() {
               <td>${l.projects}</td>
               <td>${l.date}</td>
               <td><span class="dot ${l.status==='active'?'dot-green':'dot-yellow'}"></span>${l.status==='active'?'活跃':'待激活'}</td>
-              <td><button class="btn btn-outline btn-sm">详情</button> <button class="btn btn-outline btn-sm">联系</button></td>
+              <td><button class="btn btn-outline btn-sm" data-admin="lp-detail" data-idx="${i}">详情</button> <button class="btn btn-outline btn-sm" data-admin="lp-contact" data-idx="${i}">联系</button></td>
             </tr>
           `).join('')}
         </tbody>
@@ -1651,7 +1810,7 @@ function renderDesign() {
       <div class="card-title">📐 模块化产品库</div>
       <div class="grid-3">
         ${designLib.map(d => `
-          <div class="concept-card" style="border:1px solid #f0f0f5;">
+          <div class="concept-card clickable" data-admin="module" data-name="${d.name}" style="border:1px solid #f0f0f5;">
             <div class="concept-header">
               <span class="concept-icon">${d.icon}</span>
               <span class="concept-name">${d.name}</span>
@@ -1683,13 +1842,14 @@ function renderDesign() {
             <div class="meta-item"><div class="meta-value">${e.progress}%</div><div class="meta-label">工程进度</div></div>
           </div>
           <div class="eng-next">📋 下一步：${e.next}</div>
+          <button class="btn btn-outline btn-sm" style="margin-top:8px;" data-admin="eng" data-name="${e.project}">查看工地摘要</button>
         </div>
       `).join('')}
     </div>
     <div class="card" style="margin-top:20px;">
       <div class="card-title">🔍 质量检查记录</div>
       <table>
-        <thead><tr><th>项目</th><th>检查项</th><th>结果</th><th>检查人</th><th>日期</th></tr></thead>
+        <thead><tr><th>项目</th><th>检查项</th><th>结果</th><th>检查人</th><th>日期</th><th>操作</th></tr></thead>
         <tbody>
           ${[
             {p:'翡翠湾花园',item:'主体结构验收',result:'合格',person:'王监理',date:'2026-07-10'},
@@ -1702,6 +1862,7 @@ function renderDesign() {
               <td>${q.p}</td><td>${q.item}</td>
               <td><span class="tag ${q.result==='合格'?'tag-green':'tag-orange'}">${q.result}</span></td>
               <td>${q.person}</td><td>${q.date}</td>
+              <td><button class="btn btn-outline btn-sm" data-admin="qc" data-item="${q.item}" data-project="${q.p}" data-result="${q.result}">查看</button></td>
             </tr>
           `).join('')}
         </tbody>
@@ -1768,6 +1929,7 @@ function renderAI() {
             <div style="font-size:12px;color:#718096;margin-top:4px;">${r.desc}</div>
           </div>
           <span class="tag ${r.priority==='高'?'tag-orange':r.priority==='中'?'tag-blue':'tag-green'}">${r.priority}优先</span>
+          <button class="btn btn-outline btn-sm" data-admin="ai-adopt" data-title="${r.title}">采纳</button>
         </div>
       `).join('')}
     </div>
@@ -2015,7 +2177,7 @@ function renderMembers() {
     <div class="card" style="margin-top:20px;">
       <div class="card-title">🆕 最近注册会员</div>
       <table class="data-table">
-        <thead><tr><th>会员ID</th><th>昵称</th><th>手机号</th><th>等级</th><th>偏好标签</th><th>注册时间</th><th>积分</th><th>行为数</th></tr></thead>
+        <thead><tr><th>会员ID</th><th>昵称</th><th>手机号</th><th>等级</th><th>偏好标签</th><th>注册时间</th><th>积分</th><th>行为数</th><th>操作</th></tr></thead>
         <tbody>
           ${[
             {id:'FZR20241001',name:'陈建国',phone:'138****1111',tier:'lp_partner',tags:'改善型,四房以上,学区',time:'2024-03-12',points:8620,events:487},
@@ -2034,6 +2196,7 @@ function renderMembers() {
               <td style="font-size:12px;">${u.time}</td>
               <td>${u.points}</td>
               <td>${u.events}次</td>
+              <td><button class="btn btn-outline btn-sm" data-admin="member" data-id="${u.id}">查看</button></td>
             </tr>
           `).join('')}
         </tbody>
@@ -2047,7 +2210,7 @@ function renderSettings() {
   return `
     <div class="grid-2">
       <div class="card">
-        <div class="card-title">👥 团队管理</div>
+        <div class="card-title">👥 团队管理 <button class="btn btn-outline btn-sm" data-admin="invite-member">邀请成员</button></div>
         <div class="member-list" style="grid-template-columns:1fr 1fr;">
           ${[
             {name:'周志远',role:'GP管理员',color:'#667eea',online:true},
@@ -2092,32 +2255,229 @@ function renderSettings() {
     </div>
     <div class="card" style="margin-top:20px;">
       <div class="card-title">⚙️ 系统设置</div>
+      ${[
+        ['alert','自动预警通知','项目进度异常时自动通知相关负责人'],
+        ['ai','AI辅助决策','启用AI模型辅助项目决策分析'],
+        ['lpReport','LP自动报告','每月自动生成LP投资报告并推送'],
+        ['qa','质量自动巡检','AI自动检测工程质量异常'],
+        ['export','数据导出权限','允许团队导出分析数据'],
+      ].map(([key, label, desc]) => `
       <div class="setting-row">
-        <div><div class="setting-label">自动预警通知</div><div class="setting-desc">项目进度异常时自动通知相关负责人</div></div>
-        <div class="toggle on"></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">AI辅助决策</div><div class="setting-desc">启用AI模型辅助项目决策分析</div></div>
-        <div class="toggle on"></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">LP自动报告</div><div class="setting-desc">每月自动生成LP投资报告并推送</div></div>
-        <div class="toggle on"></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">质量自动巡检</div><div class="setting-desc">AI自动检测工程质量异常</div></div>
-        <div class="toggle"></div>
-      </div>
-      <div class="setting-row">
-        <div><div class="setting-label">数据导出权限</div><div class="setting-desc">允许团队导出分析数据</div></div>
-        <div class="toggle on"></div>
-      </div>
+        <div><div class="setting-label">${label}</div><div class="setting-desc">${desc}</div></div>
+        <div class="toggle ${adminSettings[key] ? 'on' : ''}" data-admin="toggle" data-key="${key}"></div>
+      </div>`).join('')}
     </div>
   `;
 }
 
+const adoptedIdeas = new Set();
+let adminSettings = { alert:true, ai:true, lpReport:true, qa:false, export:true };
+try { adminSettings = Object.assign(adminSettings, JSON.parse(localStorage.getItem('hf_admin_settings') || '{}')); } catch (e) {}
+
+function readStore(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) { return fallback; }
+}
+
+function clientInboxCard() {
+  const live = readStore('hf_client_demands', []);
+  const samples = [
+    { name:'样本 · 李女士', text:'未来科技城四房，靠近地铁和学区，预算500万', tags:['四房以上','学区刚需'], at:'2026-07-16 09:20' },
+    { name:'样本 · 赵先生', text:'之江低密改善，希望有院子，预算800万', tags:['低密改善'], at:'2026-07-12 14:05' }
+  ];
+  const rows = live.map(d => ({
+    name: (d.name || '客户端') + ' · 刚刚提交',
+    text: d.text,
+    tags: d.tags || [],
+    at: (d.at || '').slice(0, 16).replace('T', ' ')
+  })).concat(samples);
+  return `<div class="card">
+    <div class="card-title">客户需求收件箱 <button class="btn btn-outline btn-sm" data-admin="refresh">刷新</button></div>
+    <div style="font-size:12px;color:#718096;margin:-8px 0 10px;">与客户端同一浏览器、同一地址时，首页提交的需求会出现在最上方。</div>
+    ${rows.map(r => `<div style="padding:10px 0;border-bottom:1px solid #f0f0f5;">
+      <div style="display:flex;justify-content:space-between;font-size:13px;"><b>${r.name}</b><span style="color:#a0aec0;">${r.at}</span></div>
+      <div style="font-size:13px;margin:4px 0;">${r.text}</div>
+      <div>${(r.tags||[]).map(t => `<span class="tag tag-blue">${t}</span>`).join(' ')}</div>
+    </div>`).join('')}
+  </div>`;
+}
+
+const adminNotices = [
+  { title:'翡翠湾进度滞后', text:'主体结构预计延误 3-5 天', page:'projects', read:false },
+  { title:'CSI 周报', text:'综合 CSI 4.5，管理费按 100% 计提', page:'evaluation', read:false },
+  { title:'星耀城仍在需求发现', text:'可以查看客户需求是否支撑进入获地', page:'demand', read:false }
+];
+
+function unreadCount() { return adminNotices.filter(n => !n.read).length; }
+function paintNoticeBadge() {
+  const b = document.getElementById('noticeBadge');
+  if (!b) return;
+  const n = unreadCount();
+  b.textContent = String(n);
+  b.style.display = n ? 'flex' : 'none';
+}
+function toggleNotices(ev) {
+  if (ev.target.closest('.notify-item') || ev.target.closest('#noticePanel')) return;
+  ev.stopPropagation();
+  const panel = document.getElementById('noticePanel');
+  if (!panel) return;
+  const open = panel.classList.toggle('open');
+  if (!open) return;
+  panel.innerHTML = adminNotices.map((n, i) => `<div class="notify-item ${n.read?'read':''}" onclick="openNotice(${i})"><div style="font-weight:700;font-size:13px;">${n.title}</div><div style="font-size:12px;color:#718096;margin-top:2px;">${n.text}</div></div>`).join('')
+    + '<div style="padding:8px 14px;font-size:12px;color:#a0aec0;">点击一条进入对应页面</div>';
+}
+function openNotice(i) {
+  adminNotices[i].read = true;
+  paintNoticeBadge();
+  document.getElementById('noticePanel').classList.remove('open');
+  goAdminPage(adminNotices[i].page);
+}
+function goAdminPage(page) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.page === page));
+  document.getElementById('pageTitle').textContent = pageTitles[page] || page;
+  renderPage(page);
+}
+document.addEventListener('click', () => {
+  const panel = document.getElementById('noticePanel');
+  if (panel) panel.classList.remove('open');
+});
+
+function handleAdminAction(action, el) {
+  const id = el.dataset.id;
+  if (action === 'goto') { goAdminPage(el.dataset.page); return; }
+  if (action === 'refresh') { renderPage(document.querySelector('.nav-item.active')?.dataset.page || 'dashboard'); showToast('已读取本机客户数据', 'success'); return; }
+  if (action === 'toggle') {
+    const key = el.dataset.key;
+    adminSettings[key] = !adminSettings[key];
+    localStorage.setItem('hf_admin_settings', JSON.stringify(adminSettings));
+    el.classList.toggle('on', adminSettings[key]);
+    showToast(adminSettings[key] ? '已开启' : '已关闭', 'success');
+    return;
+  }
+  if (action === 'project-detail' || action === 'project-stage' || action === 'project-next' || action === 'project-lp') {
+    const p = projects.find(x => x.id === id);
+    if (!p) return;
+    const stageName = (stages.find(s => s.id === p.stage) || {}).name || '-';
+    if (action === 'project-next') {
+      if (p.stage >= 7) { showToast(p.name + ' 已处于持续运营', ''); return; }
+      p.stage += 1;
+      showToast(p.name + ' 进入「' + stages.find(s => s.id === p.stage).name + '」', 'success');
+      renderPage('projects');
+      return;
+    }
+    if (action === 'project-stage') {
+      showModal(p.name + ' · 阶段', stages.map(s => `<div class="detail-row"><span class="detail-label">${s.icon} ${s.name}</span><span class="detail-value">${s.id === p.stage ? '当前' : s.id < p.stage ? '已完成' : '未开始'}</span></div>`).join(''),
+        `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button><button class="btn-confirm" onclick="document.querySelector('[data-admin=project-next][data-id=${p.id}]') && handleAdminAction('project-next', {dataset:{id:'${p.id}'}});document.getElementById('globalModal').style.display='none'">推进到下一阶段</button>`);
+      return;
+    }
+    if (action === 'project-lp') {
+      showModal('联系 ' + p.name + ' 的 LP', `<div class="form-group"><label>通知内容</label><textarea id="lpMsg">本周进度：${stageName}。CSI ${p.csi || '尚未形成'}。如需沟通请回复。</textarea></div>`,
+        `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button><button class="btn-confirm" onclick="(function(){const t=document.getElementById('lpMsg').value.trim(); if(!t){alert('请填写内容');return;} showToast('已向 ${p.lpCount} 位 LP 发送通知（演示）','success'); document.getElementById('globalModal').style.display='none';})()">发送</button>`);
+      return;
+    }
+    showModal(p.name, `<div class="detail-row"><span class="detail-label">位置</span><span class="detail-value">${p.location}</span></div>
+      <div class="detail-row"><span class="detail-label">阶段</span><span class="detail-value">${stageName}</span></div>
+      <div class="detail-row"><span class="detail-label">预约</span><span class="detail-value">${p.reserved}/${p.units}</span></div>
+      <div class="detail-row"><span class="detail-label">LP</span><span class="detail-value">${p.lpCount} 人</span></div>
+      <div class="detail-row"><span class="detail-label">CSI</span><span class="detail-value">${p.csi || '样本不足'}</span></div>
+      <div class="detail-row"><span class="detail-label">总投资</span><span class="detail-value">${fmtMoney(p.totalInvestment)}</span></div>
+      <p style="font-size:12px;color:#718096;margin-top:8px;">同一项目在客户端「我的项目 / 发现」中对 LP 可见。</p>`,
+      `<button class="btn-confirm" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>`);
+    return;
+  }
+  if (action === 'risk') {
+    const r = riskAlerts[Number(el.dataset.idx)];
+    if (!r) return;
+    showModal(r.project + ' · ' + r.type, `<p style="line-height:1.6;">${r.content}</p><p style="font-size:12px;color:#718096;margin-top:8px;">${r.date}</p>`,
+      `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button><button class="btn-confirm" onclick="showToast('已指派跟进人','success');document.getElementById('globalModal').style.display='none'">指派跟进</button>`);
+    return;
+  }
+  if (action === 'concept') {
+    showModal('概念验证 · ' + el.dataset.name, `<p>可将「${el.dataset.name}」记入星耀城的产品定义，供需求发现阶段讨论。</p>`,
+      `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button><button class="btn-confirm" onclick="showToast('已纳入星耀城产品假设','success');document.getElementById('globalModal').style.display='none'">采纳方向</button>`);
+    return;
+  }
+  if (action === 'ticket') {
+    const t = tickets.find(x => x.id === id);
+    if (!t) return;
+    showModal('工单 ' + t.id, `<div class="detail-row"><span class="detail-label">问题</span><span class="detail-value">${t.issue}</span></div>
+      <div class="detail-row"><span class="detail-label">状态</span><span class="detail-value">${t.status}</span></div>
+      <div class="detail-row"><span class="detail-label">负责人</span><span class="detail-value">${t.assignee}</span></div>`,
+      `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button><button class="btn-confirm" onclick="(function(){const tk=tickets.find(x=>x.id==='${t.id}'); if(tk) tk.status='已完成'; showToast('工单已完成','success'); document.getElementById('globalModal').style.display='none'; renderPage('evaluation');})()">标记完成</button>`);
+    return;
+  }
+  if (action === 'lp-detail' || action === 'lp-contact') {
+    const person = lpList[Number(el.dataset.idx)];
+    if (!person) return;
+    if (action === 'lp-contact') {
+      showModal('联系 ' + person.name, `<div class="form-group"><label>短信 / 站内信</label><textarea id="lpHello">${person.name} 您好，房找人 GP 想和您同步持仓项目进展。</textarea></div>`,
+        `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button><button class="btn-confirm" onclick="showToast('已发送给 ${person.name}','success');document.getElementById('globalModal').style.display='none'">发送</button>`);
+      return;
+    }
+    showModal(person.name, `<div class="detail-row"><span class="detail-label">等级</span><span class="detail-value">${person.level}</span></div>
+      <div class="detail-row"><span class="detail-label">投资额</span><span class="detail-value">${person.invest}</span></div>
+      <div class="detail-row"><span class="detail-label">项目数</span><span class="detail-value">${person.projects}</span></div>
+      <div class="detail-row"><span class="detail-label">加入</span><span class="detail-value">${person.date}</span></div>`,
+      `<button class="btn-confirm" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>`);
+    return;
+  }
+  if (action === 'module') {
+    const d = designLib.find(x => x.name === el.dataset.name);
+    if (!d) return;
+    showModal(d.name, `<p>${d.type} · 评分 ${d.rating} · 已被客户选用 ${d.usage} 次。</p><p style="font-size:12px;color:#718096;margin-top:8px;">客户端共创里的模块选项与此库对应。</p>`,
+      `<button class="btn-confirm" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>`);
+    return;
+  }
+  if (action === 'eng') {
+    const e = engineering.find(x => x.project === el.dataset.name);
+    if (!e) return;
+    showModal(e.project + ' 工地', `<div class="detail-row"><span class="detail-label">进度</span><span class="detail-value">${e.progress}%</span></div>
+      <div class="detail-row"><span class="detail-label">质量</span><span class="detail-value">${e.quality || '未评分'}</span></div>
+      <div class="detail-row"><span class="detail-label">安全天数</span><span class="detail-value">${e.safetyDays}</span></div>
+      <div class="detail-row"><span class="detail-label">在岗</span><span class="detail-value">${e.workers} 人</span></div>
+      <div class="detail-row"><span class="detail-label">下一步</span><span class="detail-value">${e.next}</span></div>`,
+      `<button class="btn-confirm" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>`);
+    return;
+  }
+  if (action === 'qc') {
+    showModal(el.dataset.project + ' · ' + el.dataset.item, `<p>检查结果：${el.dataset.result}。</p><p style="font-size:12px;color:#718096;margin-top:8px;">${el.dataset.result === '整改中' ? '已生成整改项，可在协同办公的客诉与维修中跟踪。' : '记录已归档，计入 CSI 建造触点。'}</p>`,
+      `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>${el.dataset.result === '整改中' ? `<button class="btn-confirm" onclick="goAdminPage('collab');document.getElementById('globalModal').style.display='none'">去协同办公</button>` : ''}`);
+    return;
+  }
+  if (action === 'ai-adopt') {
+    const title = el.dataset.title;
+    if (adoptedIdeas.has(title)) { showToast('这条建议已经采纳', ''); return; }
+    adoptedIdeas.add(title);
+    el.textContent = '已采纳';
+    showToast('已记入本周模型迭代', 'success');
+    return;
+  }
+  if (action === 'member') {
+    showModal('会员 ' + el.dataset.id, `<p>这是演示名册中的会员。偏好标签来自客户端画像，可用于需求聚类。</p><p style="font-size:12px;color:#718096;margin-top:8px;">登录客户端可用 13800001111 查看 LP 合伙人视角。</p>`,
+      `<button class="btn-confirm" onclick="document.getElementById('globalModal').style.display='none'">关闭</button>`);
+    return;
+  }
+  if (action === 'invite-member') {
+    showModal('邀请成员', `<div class="form-group"><label>姓名</label><input id="memName" placeholder="同事姓名"></div><div class="form-group"><label>角色</label><select id="memRole"><option>项目经理</option><option>设计总监</option><option>运营经理</option><option>数据分析师</option></select></div>`,
+      `<button class="btn-cancel" onclick="document.getElementById('globalModal').style.display='none'">取消</button><button class="btn-confirm" onclick="(function(){const n=document.getElementById('memName').value.trim(); if(!n){alert('请填写姓名');return;} showToast('已向 '+n+' 发出后台邀请（演示）','success'); document.getElementById('globalModal').style.display='none';})()">发送邀请</button>`);
+  }
+}
+
+document.getElementById('contentArea').addEventListener('click', function(e) {
+  const el = e.target.closest('[data-admin]');
+  if (!el || !this.contains(el)) return;
+  handleAdminAction(el.dataset.admin, el);
+});
+window.addEventListener('storage', function() {
+  const page = document.querySelector('.nav-item.active')?.dataset.page;
+  if (page === 'demand' || page === 'evaluation' || page === 'lp') renderPage(page);
+});
+
 // 初始渲染
 renderPage('dashboard');
+paintNoticeBadge();
 
 // ====== 语音指令执行系统 ======
 // 语音命令 → 直接执行UI操作（非朗读按钮文字）
