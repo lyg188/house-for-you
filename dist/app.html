@@ -2050,7 +2050,7 @@ function openSetting(key) {
     return;
   }
   if (key === 'security') {
-    showSheet('账号安全', '<p style="font-size:13px;color:#4a5568;line-height:1.7;">演示环境不保存真实密码。验证码登录即可，任意 6 位数字通过校验。</p><button class="btn btn-outline" style="width:100%" onclick="showAppToast(\'已发送安全验证（演示）\')">发送安全验证</button>');
+    showSheet('账号安全', '<p style="font-size:13px;color:#4a5568;line-height:1.7;">试点服务使用手机号和密码。密码只以摘要形式存在本地数据库，页面不会保存你刚输入的密码。</p>');
     return;
   }
   if (key === 'kyc') {
@@ -2134,7 +2134,7 @@ function sendServiceMessage() {
   let answer = '已记下。演示客服会根据关键词回复：需求去首页入口，LP 看投资页，工地直播在项目详情里。';
   if (/CSI|满意度/.test(text)) answer = 'CSI 高于或等于 4.5 时，GP 管理费按 100% 收取；低于 3.5 会降到 70% 并要求整改。';
   else if (/LP|投资|分红/.test(text)) answer = 'LP 最低 30 万起，资金进托管账户。投资页可以看份额、流水和星耀城招募。';
-  else if (/登录|验证码/.test(text)) answer = '演示账号 13800001111、13900002222、13700003333，验证码任意 6 位。';
+  else if (/登录|密码/.test(text)) answer = '请用手机号和密码。杭州客户 13800001111 的演示密码是 Chen-138-hz。';
   reply.innerHTML = '<span style="display:inline-block;background:#f7fafc;border-radius:12px;padding:8px 12px;font-size:13px;">' + answer + '</span>';
   setTimeout(() => log.appendChild(reply), 400);
 }
@@ -2452,18 +2452,17 @@ function showLoginModal(mode) {
       <span style="font-size:24px;cursor:pointer;color:#a0aec0;" onclick="closeLoginModal()">✕</span>
     </div>
     <div style="font-size:12px;color:#718096;margin-bottom:8px;">登录即表示同意<span style="color:#2d5a8e;cursor:pointer;" onclick="showLegal('agreement')">《用户协议》</span>和<span style="color:#2d5a8e;cursor:pointer;" onclick="showLegal('privacy')">《隐私政策》</span></div>
-    <div style="font-size:12px;color:#c05621;background:#fffaf0;border-radius:8px;padding:8px 10px;margin-bottom:12px;">演示账号 13800001111 / 13900002222 / 13700003333，验证码任意 6 位</div>
+    <div style="font-size:12px;color:#c05621;background:#fffaf0;border-radius:8px;padding:8px 10px;margin-bottom:12px;">杭州客户 13800001111 / Chen-138-hz。另一客户 13900002222 / Zhang-139-hz。</div>
 
     <!-- 手机号 -->
     <div style="margin-bottom:14px;">
       <label style="font-size:13px;font-weight:600;color:#4a5568;display:block;margin-bottom:6px;">手机号</label>
-      <input id="loginPhone" type="tel" maxlength="11" placeholder="请输入手机号" style="width:100%;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;outline:none;transition:border 0.2s;" onfocus="this.style.borderColor='#2d5a8e'" onblur="this.style.borderColor='#e2e8f0'">
+      <input id="loginPhone" type="tel" maxlength="11" autocomplete="username" placeholder="请输入手机号" style="width:100%;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;outline:none;transition:border 0.2s;" onfocus="this.style.borderColor='#2d5a8e'" onblur="this.style.borderColor='#e2e8f0'">
     </div>
 
-    <!-- 验证码 -->
-    <div style="margin-bottom:14px;display:flex;gap:10px;">
-      <input id="loginCode" type="text" maxlength="6" placeholder="验证码" style="flex:1;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;outline:none;" onfocus="this.style.borderColor='#2d5a8e'" onblur="this.style.borderColor='#e2e8f0'">
-      <button id="sendCodeBtn" onclick="sendLoginCode()" style="white-space:nowrap;padding:12px 16px;background:#ed8936;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;">获取验证码</button>
+    <div style="margin-bottom:14px;">
+      <label style="font-size:13px;font-weight:600;color:#4a5568;display:block;margin-bottom:6px;">密码</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="请输入密码" style="width:100%;padding:12px 14px;border:1.5px solid #e2e8f0;border-radius:10px;font-size:15px;outline:none;" onfocus="this.style.borderColor='#2d5a8e'" onblur="this.style.borderColor='#e2e8f0'">
     </div>
 
     ${isReg ? `
@@ -2481,7 +2480,7 @@ function showLoginModal(mode) {
     ` : ''}
 
     <!-- 登录按钮 -->
-    <button onclick="doLogin('${mode}')" style="width:100%;padding:14px;background:linear-gradient(135deg,#1a365d,#2d5a8e);color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;">${isReg ? '注册并登录' : '登录'}</button>
+    <button id="loginSubmit" onclick="doLogin('${mode}')" style="width:100%;padding:14px;background:linear-gradient(135deg,#1a365d,#2d5a8e);color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;margin-top:8px;">${isReg ? '注册并登录' : '登录'}</button>
 
     <!-- 微信登录 -->
     <div style="text-align:center;margin-top:16px;">
@@ -2515,106 +2514,78 @@ function closeLoginModal() {
 }
 
 let codeTimer = null;
-function sendLoginCode() {
-  const phone = document.getElementById('loginPhone')?.value;
-  if (!phone || phone.length !== 11) { showAppToast('请输入正确的手机号'); return; }
-  const btn = document.getElementById('sendCodeBtn');
-  let sec = 60;
-  btn.disabled = true;
-  btn.style.opacity = '0.6';
-  showAppToast('验证码已发送（演示：输入任意6位数字）');
-  codeTimer = setInterval(() => {
-    sec--;
-    btn.textContent = sec + 's后重发';
-    if (sec <= 0) { clearInterval(codeTimer); btn.disabled = false; btn.style.opacity = '1'; btn.textContent = '获取验证码'; }
-  }, 1000);
-}
+const DEMO_PASSWORDS = {
+  '13800001111': 'Chen-138-hz',
+  '13900002222': 'Zhang-139-hz',
+  '13700003333': 'Wang-137-hz',
+  '13800000000': 'Zhou-gp-hz',
+  '13600006666': 'Lin-136-nb',
+  '13600000000': 'Chen-gp-nb'
+};
 
 async function doLogin(mode) {
-  const phone = document.getElementById('loginPhone')?.value;
-  const code = document.getElementById('loginCode')?.value;
+  const phone = document.getElementById('loginPhone')?.value.trim();
+  const password = document.getElementById('loginPassword')?.value || '';
+  const button = document.getElementById('loginSubmit');
   if (!phone || phone.length !== 11) { showAppToast('请输入正确的手机号'); return; }
-  if (!code || code.length < 4) { showAppToast('请输入验证码'); return; }
-
-  if (window.Pilot && Pilot.online) {
-    if (!/^\d{6}$/.test(code)) { showAppToast('试点服务需要 6 位验证码'); return; }
-    try {
-      const nickname = document.getElementById('regNickname')?.value;
-      const user = await Pilot.login(phone, code, { name: nickname });
-      applySession(toClientUser(user));
+  if (password.length < 8) { showAppToast('请输入密码'); return; }
+  if (button) button.disabled = true;
+  try {
+    if (window.Pilot && Pilot.online) {
+      if (mode === 'register') {
+        const nickname = document.getElementById('regNickname')?.value || ('用户' + phone.slice(-4));
+        const data = await Pilot.request('api/auth/register', { method: 'POST', body: { phone, password, name: nickname } });
+        Pilot.token = data.token;
+        Pilot.user = data.user;
+        localStorage.setItem('hf_api_token', data.token);
+        applySession(toClientUser(data.user));
+      } else {
+        const user = await Pilot.login(phone, password);
+        applySession(toClientUser(user));
+      }
       closeLoginModal();
-      showAppToast('已登录 ' + (user.orgName || '试点服务'));
+      showAppToast('已登录 ' + ((currentUser && currentUser.orgName) || '试点服务'));
       logBrowseEvent('login', { phone: phone.slice(-4), mode, via: 'pilot' });
       refreshAfterLogin();
-    } catch (err) { showAppToast(err.message); }
-    return;
-  }
-
-  // 静态演示：模拟登录
-  let user = mockUsers[phone];
-  if (!user) {
-    if (mode === 'register') {
+      return;
+    }
+    const known = DEMO_PASSWORDS[phone];
+    const localAccounts = readJson('hf_local_accounts', {});
+    const expected = known || localAccounts[phone];
+    if (mode !== 'register' && (!expected || expected !== password)) {
+      showAppToast('手机号或密码不正确');
+      return;
+    }
+    if (mode === 'register' && expected) {
+      showAppToast('这个手机号已经有账号');
+      return;
+    }
+    let user = mockUsers[phone];
+    if (!user) {
+      if (mode !== 'register') { showAppToast('手机号或密码不正确'); return; }
       const nickname = document.getElementById('regNickname')?.value || '新用户';
-      const selectedTags = [];
-      document.querySelectorAll('.reg-tag.selected').forEach(t => selectedTags.push(t.dataset.tag));
       user = {
         name: nickname, id: 'FZR' + Date.now().toString(36).toUpperCase(), tier: 'bronze',
         avatar: nickname[0], phone: phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'),
-        invest: 0, projects: [], joinDate: new Date().toISOString().slice(0,7), points: 100
+        invest: 0, projects: [], joinDate: new Date().toISOString().slice(0, 7), points: 100
       };
-      // 保存偏好标签
-      if (selectedTags.length > 0) {
-        userProfile.tags = selectedTags;
-        userProfile.prefs = { registeredVia:'mobile', source:'register' };
-        localStorage.setItem('hf_user_profile', JSON.stringify(userProfile));
-      }
-    } else {
-      // 新手机号但选了登录模式 → 自动注册
-      user = {
-        name: '用户' + phone.slice(-4), id: 'FZR' + Date.now().toString(36).toUpperCase(), tier: 'bronze',
-        avatar: '新', phone: phone.replace(/(\d{3})\d{4}(\d{4})/, '$1****$2'),
-        invest: 0, projects: [], joinDate: new Date().toISOString().slice(0,7), points: 50
-      };
+      localAccounts[phone] = password;
+      writeJson('hf_local_accounts', localAccounts);
     }
+    applySession(user);
+    closeLoginModal();
+    showAppToast('欢迎回来，' + user.name);
+    logBrowseEvent('login', { phone: phone.slice(-4), mode });
+    refreshAfterLogin();
+  } catch (err) {
+    showAppToast(err.message || '登录失败');
+  } finally {
+    if (button) button.disabled = false;
   }
-
-  currentUser = user;
-  isLoggedIn = true;
-  localStorage.setItem('hf_current_user', JSON.stringify(user));
-  localStorage.setItem('hf_is_logged_in', 'true');
-  closeLoginModal();
-  showAppToast('🎉 欢迎回来，' + user.name + '！');
-  logBrowseEvent('login', { phone: phone.slice(-4), mode });
-
-  // 刷新相关页面
-  if (currentTab === 'me') renderMe();
-  if (currentTab === 'discover') renderDiscover();
 }
 
-async function wechatLogin() {
-  if (window.Pilot && Pilot.online) {
-    try {
-      const user = await Pilot.login('', '', { method: 'wechat', name: '微信用户' });
-      applySession(toClientUser(user));
-      closeLoginModal();
-      showAppToast('已用演示微信身份登录试点服务');
-      logBrowseEvent('login', { method: 'wechat', via: 'pilot' });
-      refreshAfterLogin();
-    } catch (err) { showAppToast(err.message); }
-    return;
-  }
-  showAppToast('正在使用演示微信身份登录');
-  // 静态演示：模拟微信OAuth
-  const mockWxUser = { name:'微信用户', id:'FZR_WX' + Date.now().toString(36).toUpperCase(), tier:'bronze', avatar:'微', phone:'未绑定', invest:0, projects:[], joinDate:new Date().toISOString().slice(0,7), points:50 };
-  currentUser = mockWxUser;
-  isLoggedIn = true;
-  localStorage.setItem('hf_current_user', JSON.stringify(mockWxUser));
-  localStorage.setItem('hf_is_logged_in', 'true');
-  closeLoginModal();
-  showAppToast('🎉 微信登录成功！建议绑定手机号');
-  logBrowseEvent('login', { method:'wechat' });
-  if (currentTab === 'me') renderMe();
-  if (currentTab === 'discover') renderDiscover();
+function wechatLogin() {
+  showAppToast('请使用手机号和密码登录');
 }
 
 async function doLogout() {

@@ -95,7 +95,7 @@ try {
   await open(origin + '/app.html');
   const demand = await evalJs(`(async function(){
     await Pilot.probe();
-    const user = await Pilot.login('13800001111','123456');
+    const user = await Pilot.login('13800001111','Chen-138-hz');
     applySession(toClientUser(user));
     openSub('demand');
     document.getElementById('demandText').value = '想要四房，靠近地铁和学区，预算500万';
@@ -153,7 +153,7 @@ try {
     switchTab('me');
     showLoginModal('login');
     document.getElementById('loginPhone').value = '13800001111';
-    document.getElementById('loginCode').value = '123456';
+    document.getElementById('loginPassword').value = 'Chen-138-hz';
     doLogin('login');
     openSub('settings');
     const n = document.querySelectorAll('#sub-settings [onclick*="openSetting"]').length;
@@ -166,7 +166,7 @@ try {
   await open(origin + '/admin.html');
   const admin = await evalJs(`(async function(){
     await Pilot.probe();
-    await Pilot.login('13800000000','123456');
+    await Pilot.login('13800000000','Zhou-gp-hz');
     goAdminPage('demand');
     await hydrateAdminLive('demand');
     const inbox = document.getElementById('contentArea').innerText;
