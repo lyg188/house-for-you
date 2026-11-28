@@ -9,6 +9,8 @@
   <meta property="og:description" content="客户即投资人。表达住房需求、参与共创设计、成为LP合伙人。">
   <meta property="og:type" content="website">
   <meta name="theme-color" content="#1a365d">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -202,8 +204,11 @@
       房找人 © 2026 &nbsp;·&nbsp;
       <a href="app.html">客户端</a> &nbsp;·&nbsp;
       <a href="admin.html">管理后台</a> &nbsp;·&nbsp;
-      纯静态页面 · 零依赖 · 即开即用
+      客户端可安装到主屏幕 · 试点服务在本地运行
     </div>
   </div>
+  <script>
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  </script>
 </body>
 </html>

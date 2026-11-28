@@ -29,6 +29,14 @@ need(admin, 'function clientInboxCard', '后台需求收件箱');
 need(admin, 'hf_client_demands', '后台');
 need(admin, 'hf_client_reviews', '后台');
 need(admin, 'hf_invest_intents', '后台');
+need(admin, '案场作业', '后台');
+need(app, 'manifest.webmanifest', '客户端');
+need(app, "serviceWorker.register('sw.js')", '客户端');
+need(read('sw.js'), "url.pathname.includes('/api/')", 'Service Worker');
+need(read('shared/pilot.js'), 'api/health', '试点客户端');
+for (const file of ['manifest.webmanifest', 'sw.js', 'server/index.mjs', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png']) {
+  if (!fs.existsSync(path.join(root, file))) errors.push('缺少 ' + file);
+}
 
 for (const [name, text] of [['app.html', app], ['admin.html', admin], ['index.html', read('index.html')]]) {
   if (text.includes('功能开发中') || text.includes('敬请期待')) errors.push(name + ' 仍有占位文案');

@@ -1,17 +1,19 @@
 {
   "name": "house-for-you",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "房找人 — 你参与创造的理想家。纯静态演示，可用 GitHub Pages 直接托管。",
+  "description": "房找人 — 可安装的客户端，加一个本地可跑的试点服务。",
   "scripts": {
-    "dev": "node scripts/serve.mjs",
-    "start": "node scripts/serve.mjs",
+    "dev": "node --disable-warning=ExperimentalWarning server/index.mjs",
+    "start": "node --disable-warning=ExperimentalWarning server/index.mjs",
+    "static": "node scripts/serve.mjs",
     "preview": "node scripts/serve.mjs",
     "sync-dist": "node scripts/sync-dist.mjs",
     "check": "node scripts/check-demo.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test server/pilot.test.mjs",
     "e2e": "node scripts/e2e.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   }
 }

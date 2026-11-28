@@ -17,11 +17,12 @@ if (!bin) {
   process.exit(0);
 }
 
-const server = spawn(process.execPath, ['scripts/serve.mjs'], {
-  env: { ...process.env, PORT: String(port) },
+const dbFile = path.join(os.tmpdir(), 'hfy-e2e-' + process.pid + '.sqlite');
+const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.mjs'], {
+  env: { ...process.env, PORT: String(port), PILOT_DB: dbFile },
   stdio: ['ignore', 'pipe', 'pipe']
 });
-await waitFor(origin + '/index.html');
+await waitFor(origin + '/api/health');
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hfy-chrome-'));
 const chrome = spawn(bin, [
@@ -92,15 +93,19 @@ try {
   assert(home.app && home.admin, '门户入口缺失 ' + JSON.stringify(home));
 
   await open(origin + '/app.html');
-  const demand = await evalJs(`(function(){
+  const demand = await evalJs(`(async function(){
+    await Pilot.probe();
+    const user = await Pilot.login('13800001111','123456');
+    applySession(toClientUser(user));
     openSub('demand');
     document.getElementById('demandText').value = '想要四房，靠近地铁和学区，预算500万';
-    submitDemand();
+    await submitDemand();
     const text = document.getElementById('demandResult').innerText;
-    const saved = JSON.parse(localStorage.getItem('hf_client_demands')||'[]');
-    return { text, saved: saved.length, hasScore: text.includes('分') };
+    const remote = await Pilot.request('api/demands');
+    const reg = await navigator.serviceWorker.getRegistration();
+    return { text, hasScore: text.includes('分'), count: remote.demands.length, manifest: !!document.querySelector('link[rel=manifest]'), sw: !!reg };
   })()`);
-  assert(demand.hasScore && demand.saved === 1, '需求提交失败 ' + JSON.stringify(demand));
+  assert(demand.hasScore && demand.count === 1 && demand.manifest && demand.sw, '需求或 PWA 失败 ' + JSON.stringify(demand));
 
   const live = await evalJs(`(function(){
     closeSub('demand');
@@ -114,32 +119,33 @@ try {
   })()`);
   assert(live.before && live.after, '直播切换失败 ' + JSON.stringify(live));
 
-  const intent = await evalJs(`(function(){
+  const intent = await evalJs(`(async function(){
     openInvestIntent('p3');
     document.getElementById('intentName').value = '测试客户';
     document.getElementById('intentAmount').value = '30';
-    submitInvestIntent('p3');
-    return JSON.parse(localStorage.getItem('hf_invest_intents')||'[]').length;
+    await submitInvestIntent('p3');
+    const remote = await Pilot.request('api/intents');
+    return remote.intents.length;
   })()`);
   assert(intent === 1, '认购意向未保存');
 
-  const review = await evalJs(`(function(){
+  const review = await evalJs(`(async function(){
     openStageReview('p1');
     document.getElementById('reviewText').value = '工地直播看得到进度';
-    submitStageReview('p1');
-    return JSON.parse(localStorage.getItem('hf_client_reviews')||'[]')[0].score;
+    await submitStageReview('p1');
+    const remote = await Pilot.request('api/reviews');
+    return remote.reviews[0] && remote.reviews[0].score;
   })()`);
   assert(review === 5, '评价未保存');
 
-  const design = await evalJs(`(function(){
+  const design = await evalJs(`(async function(){
     switchTab('cocreate');
-    saveCurrentDesign();
-    const n = JSON.parse(localStorage.getItem('hf_designs')||'[]').length;
+    await saveCurrentDesign();
+    const remote = await Pilot.request('api/designs');
     rotatePreview();
     const tr = document.getElementById('previewModel').style.transform;
     voteOption(0, '现代玻璃幕墙');
-    const voted = selectedVotes[0];
-    return { n, tr, voted };
+    return { n: remote.designs.length, tr, voted: selectedVotes[0] };
   })()`);
   assert(design.n === 1 && design.tr.includes('rotate') && design.voted === '现代玻璃幕墙', '共创失败 ' + JSON.stringify(design));
 
@@ -158,25 +164,33 @@ try {
   assert(settings.n === 7 && settings.about && settings.name === '陈建国', '设置或登录失败 ' + JSON.stringify(settings));
 
   await open(origin + '/admin.html');
-  const admin = await evalJs(`(function(){
+  const admin = await evalJs(`(async function(){
+    await Pilot.probe();
+    await Pilot.login('13800000000','123456');
     goAdminPage('demand');
+    await hydrateAdminLive('demand');
     const inbox = document.getElementById('contentArea').innerText;
     goAdminPage('projects');
     const before = projects.find(p => p.id==='p1').stage;
     handleAdminAction('project-next', { dataset: { id: 'p1' } });
     const after = projects.find(p => p.id==='p1').stage;
     goAdminPage('evaluation');
+    await hydrateAdminLive('evaluation');
     const csi = document.getElementById('contentArea').innerText;
     goAdminPage('lp');
+    await hydrateAdminLive('lp');
     const lp = document.getElementById('contentArea').innerText;
+    goAdminPage('field');
+    await hydrateAdminLive('field');
+    const field = document.getElementById('contentArea').innerText;
     goAdminPage('collab');
     const btn = document.querySelector('[data-action="approve-change"]');
     const id = btn && btn.dataset.id;
     if (btn) handleCollabAction('approve-change', btn);
     const status = drawingChanges.find(x => x.id === id).status;
-    return { inbox: inbox.includes('四房'), stage: [before, after], csi: csi.includes('工地直播看得到进度'), lp: lp.includes('测试客户'), status };
+    return { inbox: inbox.includes('四房'), stage: [before, after], csi: csi.includes('工地直播看得到进度'), lp: lp.includes('测试客户'), field: field.includes('翡翠湾 3 幢 1502'), status };
   })()`);
-  assert(admin.inbox && admin.stage[1] === admin.stage[0] + 1 && admin.csi && admin.lp && admin.status === '已实施', '后台流程失败 ' + JSON.stringify(admin));
+  assert(admin.inbox && admin.stage[1] === admin.stage[0] + 1 && admin.csi && admin.lp && admin.field && admin.status === '已实施', '后台流程失败 ' + JSON.stringify(admin));
 
   const modal = await evalJs(`(function(){
     handleAdminAction('project-stage', { dataset: { id: 'p2' } });
@@ -196,6 +210,7 @@ try {
   chrome.kill('SIGKILL');
   server.kill('SIGKILL');
   fs.rmSync(profile, { recursive: true, force: true });
+  fs.rmSync(dbFile, { force: true });
 }
 process.exit(failed ? 1 : 0);
 
